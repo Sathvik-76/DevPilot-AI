@@ -1,0 +1,40 @@
+from langgraph.graph import END, START, StateGraph
+
+from app.agents.review import review
+from app.agents.test_gen import test_gen
+from app.state import State
+
+
+def wanted_agents(task: str) -> list[str]:
+    # Simple keyword routing. We replace this with an LLM decision later.
+    task = task.lower()
+    wanted = []
+    if "review" in task or "bug" in task:
+        wanted.append("review")
+    if "test" in task:
+        wanted.append("test_gen")
+    return wanted
+
+
+def supervisor(state: State):
+    for agent in wanted_agents(state["task"]):
+        if agent not in state.get("done", []):
+            return {"next": agent}
+    return {"next": "finish"}
+
+
+builder = StateGraph(State)
+builder.add_node("supervisor", supervisor)
+builder.add_node("review", review)
+builder.add_node("test_gen", test_gen)
+
+builder.add_edge(START, "supervisor")
+builder.add_conditional_edges(
+    "supervisor",
+    lambda state: state["next"],
+    {"review": "review", "test_gen": "test_gen", "finish": END},
+)
+builder.add_edge("review", "supervisor")
+builder.add_edge("test_gen", "supervisor")
+
+graph = builder.compile()
