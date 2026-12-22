@@ -1,4 +1,5 @@
-from fastapi import FastAPI
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from app.graph import graph
@@ -18,5 +19,8 @@ class RunResponse(BaseModel):
 
 @app.post("/run", response_model=RunResponse)
 def run(request: RunRequest):
-    final = graph.invoke({"task": request.task, "code": request.code, "done": [], "results": []})
+    try:
+        final = graph.invoke({"task": request.task, "code": request.code, "done": [], "results": []})
+    except (ClientError, BotoCoreError) as error:
+        raise HTTPException(status_code=502, detail=f"Bedrock call failed: {error}") from error
     return RunResponse(agents_run=final["done"], results=final["results"])
