@@ -1,3 +1,4 @@
+import os
 import subprocess
 
 import pytest
@@ -23,7 +24,7 @@ def docker_ready():
         return False
 
 
-needs_docker = pytest.mark.skipif(not docker_ready(), reason="devpilot-sandbox image not built")
+needs_docker = pytest.mark.skipif(not os.getenv("CI") and not docker_ready(), reason="devpilot-sandbox image not built")
 
 
 def test_class_name():

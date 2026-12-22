@@ -1,4 +1,5 @@
 import subprocess
+import os
 import sys
 import uuid
 
@@ -19,8 +20,8 @@ def postgres_ready():
         return False
 
 
-pytestmark = pytest.mark.skipif(not postgres_ready(), reason="Postgres is not running")
-
+# GitHub sets CI=true. There, a missing database must fail the build, not skip the tests.
+pytestmark = pytest.mark.skipif(not os.getenv("CI") and not postgres_ready(), reason="Postgres is not running")
 
 @pytest.fixture
 def client():
