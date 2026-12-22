@@ -50,7 +50,7 @@ def write_tests(state: State):
         prompt += f"\nThey did not compile:\n<errors>\n{state['test_output']}\n</errors>\nFix them."
     if state.get("feedback"):
         prompt += f"\nA human wants this changed:\n<feedback>\n{state['feedback']}\n</feedback>\nFollow it."
-    reply = llm.ask(SYSTEM_PROMPT, prompt, max_tokens=4000)
+    reply = llm.ask("test_gen", SYSTEM_PROMPT, prompt, max_tokens=12000)
     return {"test_code": extract_java(reply), "attempts": state.get("attempts", 0) + 1}
 
 

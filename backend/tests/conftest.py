@@ -2,15 +2,17 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app import llm
-from app.agents import test_gen
+from app.agents import supervisor, test_gen
 from app.graph import build_graph
 from app.sandbox import SandboxResult
+from tests.fakes import pick_agents
 
 
 @pytest.fixture(autouse=True)
 def fakes(monkeypatch):
     # No Bedrock and no Docker in graph tests: free, fast and offline.
-    monkeypatch.setattr(llm, "ask", lambda system_prompt, prompt, max_tokens=1500: "fake reply")
+    monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: "fake reply")
+    monkeypatch.setattr(supervisor, "pick_agents", pick_agents)
     monkeypatch.setattr(test_gen, "run_tests", lambda code, test_code, project_files=(): SandboxResult("passed", "ok"))
 
 

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import llm
+from app.agents import supervisor
 from app.db import DATABASE_URL, run_lock
 from app.main import app
 
@@ -59,11 +60,26 @@ def test_resume_after_crash(client, monkeypatch):
 
     calls = []
     monkeypatch.setattr(llm, "ask", lambda *args, **kwargs: calls.append(args) or "new reply")
+    monkeypatch.setattr(supervisor, "pick_agents", lambda task: calls.append(task))
     run = client.post(f"/runs/{run_id}/resume").json()
     assert run["status"] == "waiting_for_approval"
+    assert run["plan"] == ["review", "test_gen"]
     assert run["results"] == ["review: reply from before the crash"]
     assert run["approval"]["test_code"] == "reply from before the crash"
     assert calls == []  # nothing that finished before the crash is paid for twice
+
+
+def test_unusable_answer_can_be_resumed(client, monkeypatch):
+    def cut_off(task):
+        raise llm.BadReply("broken JSON")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(supervisor, "pick_agents", cut_off)
+        response = client.post("/runs", json={"task": "review", "code": "class A {}"})
+    assert response.status_code == 502
+    run_id = response.json()["detail"].split()[1]
+    assert client.get(f"/runs/{run_id}").json()["plan"] == []
+    assert client.post(f"/runs/{run_id}/resume").json()["agents_run"] == ["review"]
 
 
 def test_run_in_progress_is_refused(client):

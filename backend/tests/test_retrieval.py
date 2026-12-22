@@ -89,7 +89,7 @@ def test_merge_prefers_what_both_lists_found():
 
 def test_agents_get_the_related_code(client, monkeypatch):  # noqa: F811
     prompts = []
-    monkeypatch.setattr(llm, "ask", lambda system, prompt, max_tokens=1500: prompts.append(prompt) or "reply")
+    monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: prompts.append(prompt) or "reply")
     assert client.put("/projects/test-a", json={"files": FILES}).json()["chunks"] == 4
     request = {"task": "review and write tests", "code": USES_MONEY, "project": "test-a"}
     run = client.post("/runs", json=request).json()

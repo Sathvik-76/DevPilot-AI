@@ -1,3 +1,4 @@
+import logging
 import uuid
 from contextlib import asynccontextmanager
 
@@ -6,9 +7,13 @@ from fastapi import FastAPI, HTTPException
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 
-from app import code_index
+from app import code_index, llm
 from app.db import open_db, run_lock
 from app.graph import build_graph
+
+# Shows which model did which job, and how many tokens it used.
+logging.basicConfig()
+logging.getLogger("devpilot").setLevel(logging.INFO)
 
 
 @asynccontextmanager
@@ -47,6 +52,8 @@ class Decision(BaseModel):
 class RunResponse(BaseModel):
     run_id: str
     status: str                   # waiting_for_approval, unfinished or finished
+    plan: list[str]               # the agents the supervisor picked
+    plan_reason: str              # why, in its own words
     agents_run: list[str]
     results: list[str]
     approval: dict | None = None  # what the human has to decide on
@@ -69,6 +76,8 @@ def describe(run_id: str) -> RunResponse:
     return RunResponse(
         run_id=run_id,
         status=status,
+        plan=saved.values.get("plan", []),
+        plan_reason=saved.values.get("plan_reason", ""),
         agents_run=saved.values["done"],
         results=saved.values["results"],
         approval=saved.interrupts[0].value if saved.interrupts else None,
@@ -88,6 +97,8 @@ def advance(run_id: str, graph_input, expected: str | None = None) -> RunRespons
             app.state.graph.invoke(graph_input, config(run_id), durability="sync")
         except (BotoCoreError, ClientError) as error:
             raise HTTPException(502, f"Run {run_id} stopped, resume it later. Bedrock said: {error}")
+        except llm.BadReply as error:
+            raise HTTPException(502, f"Run {run_id} stopped, resume it later. {error}")
         return describe(run_id)
 
 

@@ -1,5 +1,5 @@
 # Measures how often DevPilot's tests catch a known bug. Makes real, paid Bedrock calls.
-# Usage: python -m evals.run [--no-review] [--only NAME] [--min-caught N]
+# Usage: python -m evals.run [--no-review] [--only NAME] [--min-caught N] [--label NAME]
 import argparse
 import json
 import sys
@@ -27,10 +27,11 @@ def score(on_buggy: str, on_fixed: str) -> str:
     return outcomes.get((on_buggy, on_fixed), "did_not_run")
 
 
-def run_case(case: Case, task: str) -> dict:
+def run_case(case: Case, task: str, plan: list[str]) -> dict:
     # The same graph the API uses. It stops at the approval step, where the tests are ready.
     state = build_graph(InMemorySaver()).invoke(
-        {"task": task, "code": case.code, "done": [], "results": []},
+        # With a fixed plan the supervisor picks nothing. This measures the agents; evals.routing measures the plan.
+        {"task": task, "code": case.code, "plan": plan, "plan_reason": "", "done": [], "results": []},
         {"configurable": {"thread_id": case.name}},
     )
     on_buggy = state["test_status"]
@@ -53,34 +54,41 @@ def main():
     parser.add_argument("--no-review", action="store_true", help="write tests without review findings")
     parser.add_argument("--only", choices=[case.name for case in CASES], help="run one case")
     parser.add_argument("--min-caught", type=int, default=0, help="exit with an error below this number")
+    parser.add_argument("--label", help="save to a file with this name, to compare models")
     args = parser.parse_args()
 
-    calls = 0
-    real_ask = llm.ask
+    used = {}  # per job: model, calls and tokens. The tokens are what you pay for.
+    real_send = llm.send
 
-    def counted_ask(*ask_args, **kwargs):
-        nonlocal calls
-        calls += 1
-        return real_ask(*ask_args, **kwargs)
+    def counted_send(job, request):
+        response = real_send(job, request)
+        row = used.setdefault(job, {"model": request["modelId"], "calls": 0, "tokens_in": 0, "tokens_out": 0})
+        row["calls"] += 1
+        row["tokens_in"] += response["usage"]["inputTokens"]
+        row["tokens_out"] += response["usage"]["outputTokens"]
+        return response
 
-    llm.ask = counted_ask
+    llm.send = counted_send
 
     task = "write tests" if args.no_review else "review this code and write tests"
+    plan = ["test_gen"] if args.no_review else ["review", "test_gen"]
     cases = [case for case in CASES if args.only in (None, case.name)]
     # Docker can be slow to start its first container. Don't let that count against a case.
     run_tests(CASES[0].fixed, "class WarmUp {}")
     rows = []
     for case in cases:
-        rows.append(run_case(case, task))
+        rows.append(run_case(case, task, plan))
         print(f"{case.name:25} {rows[-1]['outcome']}", flush=True)
 
     counts = Counter(row["outcome"] for row in rows)
-    print(f"\ncaught {counts['caught']} of {len(rows)}, {calls} Bedrock calls")
+    print(f"\ncaught {counts['caught']} of {len(rows)}")
+    for job, row in used.items():
+        print(f"{job:9} {row['calls']:3} calls {row['tokens_in']:7} tokens in {row['tokens_out']:7} out  {row['model']}")
 
     if not args.only:
         RESULTS.mkdir(exist_ok=True)
-        file = RESULTS / ("without_review.json" if args.no_review else "with_review.json")
-        file.write_text(json.dumps({"counts": counts, "cases": rows}, indent=2), encoding="utf-8")
+        file = RESULTS / f"{args.label or ('without_review' if args.no_review else 'with_review')}.json"
+        file.write_text(json.dumps({"counts": counts, "used": used, "cases": rows}, indent=2), encoding="utf-8")
         print(f"saved to {file}")
 
     if counts["caught"] < args.min_caught:
