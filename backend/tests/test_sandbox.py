@@ -54,5 +54,5 @@ def test_no_network():
 def test_endless_loop_is_stopped(monkeypatch):
     monkeypatch.setattr(sandbox, "TIMEOUT_SECONDS", 8)
     assert run_tests(GOOD, junit("while (true) {}")).status == "timeout"
-    running = subprocess.run(["docker", "ps", "-q", "--filter", "name=devpilot-"], capture_output=True, text=True)
+    running = subprocess.run(["docker", "ps", "-q", "--filter", f"ancestor={sandbox.IMAGE}"], capture_output=True, text=True)
     assert running.stdout == ""

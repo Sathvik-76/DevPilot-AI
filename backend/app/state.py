@@ -12,3 +12,4 @@ class State(TypedDict):
     test_status: str                            # what the sandbox said, e.g. "passed"
     test_output: str                            # compiler or JUnit output
     attempts: int                               # how many times tests were written
+    feedback: str                               # what the human wants changed in the tests

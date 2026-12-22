@@ -1,4 +1,7 @@
 import re
+from typing import Literal
+
+from langgraph.types import Command, interrupt
 
 from app import llm
 from app.sandbox import run_tests
@@ -39,11 +42,12 @@ def write_tests(state: State):
             "For each real bug in the review, write a test that expects the correct behaviour, "
             "so it fails until the bug is fixed."
         )
+    if state.get("test_code"):
+        prompt += f"\n\n<last_tests>\n{state['test_code']}\n</last_tests>"
     if state.get("test_status") == "test_compile_error":
-        prompt += (
-            f"\n\nYour last tests did not compile.\n<tests>\n{state['test_code']}\n</tests>"
-            f"\n<errors>\n{state['test_output']}\n</errors>\nFix them."
-        )
+        prompt += f"\nThey did not compile:\n<errors>\n{state['test_output']}\n</errors>\nFix them."
+    if state.get("feedback"):
+        prompt += f"\nA human wants this changed:\n<feedback>\n{state['feedback']}\n</feedback>\nFollow it."
     reply = llm.ask(SYSTEM_PROMPT, prompt, max_tokens=4000)
     return {"test_code": extract_java(reply), "attempts": state.get("attempts", 0) + 1}
 
@@ -58,7 +62,23 @@ def after_run(state: State) -> str:
     # and "fixing" it would teach the test to accept the bug.
     if state["test_status"] == "test_compile_error" and state["attempts"] < MAX_ATTEMPTS:
         return "write_tests"
+    # Only ask a human about tests that actually ran.
+    if state["test_status"] in ("passed", "test_failure"):
+        return "approval"
     return "report_tests"
+
+
+def approval(state: State) -> Command[Literal["write_tests", "report_tests"]]:
+    # The run stops here and is saved. The human's answer comes back as `decision`.
+    decision = interrupt({
+        "question": "Keep these tests?",
+        "test_status": state["test_status"],
+        "test_code": state["test_code"],
+        "test_output": state["test_output"],
+    })
+    if decision["approved"]:
+        return Command(goto="report_tests")
+    return Command(goto="write_tests", update={"feedback": decision["feedback"], "attempts": 0})
 
 
 def report_tests(state: State):
