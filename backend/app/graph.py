@@ -1,7 +1,7 @@
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.review import review
-from app.agents.test_gen import test_gen
+from app.agents.test_gen import after_run, report_tests, run_in_sandbox, write_tests
 from app.state import State
 
 
@@ -26,15 +26,19 @@ def supervisor(state: State):
 builder = StateGraph(State)
 builder.add_node("supervisor", supervisor)
 builder.add_node("review", review)
-builder.add_node("test_gen", test_gen)
+builder.add_node("write_tests", write_tests)
+builder.add_node("run_in_sandbox", run_in_sandbox)
+builder.add_node("report_tests", report_tests)
 
 builder.add_edge(START, "supervisor")
 builder.add_conditional_edges(
     "supervisor",
     lambda state: state["next"],
-    {"review": "review", "test_gen": "test_gen", "finish": END},
+    {"review": "review", "test_gen": "write_tests", "finish": END},
 )
 builder.add_edge("review", "supervisor")
-builder.add_edge("test_gen", "supervisor")
+builder.add_edge("write_tests", "run_in_sandbox")
+builder.add_conditional_edges("run_in_sandbox", after_run, ["write_tests", "report_tests"])
+builder.add_edge("report_tests", "supervisor")
 
 graph = builder.compile()

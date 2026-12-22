@@ -8,3 +8,7 @@ class State(TypedDict):
     next: str                                   # which agent the supervisor picked
     done: Annotated[list[str], operator.add]    # agents that already ran
     results: Annotated[list[str], operator.add] # each agent's output
+    test_code: str                              # the JUnit tests the LLM wrote
+    test_status: str                            # what the sandbox said, e.g. "passed"
+    test_output: str                            # compiler or JUnit output
+    attempts: int                               # how many times tests were written
