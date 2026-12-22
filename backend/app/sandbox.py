@@ -71,7 +71,8 @@ def run_tests(code: str, test_code: str, project_files: list[str] = ()) -> Sandb
 def lambda_client():
     # No automatic retry: it would run the same tests twice.
     config = Config(read_timeout=TIMEOUT_SECONDS + 60, retries={"total_max_attempts": 1})
-    return boto3.client("lambda", region_name=os.getenv("AWS_REGION", "us-east-1"), config=config)
+    # Not AWS_REGION: that's where Bedrock is, and the sandbox runs next to our API.
+    return boto3.client("lambda", region_name=os.environ["SANDBOX_REGION"], config=config)
 
 
 def run_in_lambda(function: str, files: dict[str, str], tenant: str) -> SandboxResult:

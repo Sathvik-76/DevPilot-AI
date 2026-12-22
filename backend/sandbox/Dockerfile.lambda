@@ -1,5 +1,5 @@
 # The sandbox for AWS: the same JDK and JUnit as ./Dockerfile, on Lambda's Python base image.
-FROM public.ecr.aws/docker/library/eclipse-temurin:21-jdk AS jdk
+FROM eclipse-temurin:21-jdk AS jdk
 
 FROM public.ecr.aws/lambda/python:3.13
 COPY --from=jdk /opt/java/openjdk /opt/jdk
