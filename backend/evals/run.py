@@ -67,6 +67,8 @@ def main():
 
     task = "write tests" if args.no_review else "review this code and write tests"
     cases = [case for case in CASES if args.only in (None, case.name)]
+    # Docker can be slow to start its first container. Don't let that count against a case.
+    run_tests(CASES[0].fixed, "class WarmUp {}")
     rows = []
     for case in cases:
         rows.append(run_case(case, task))
