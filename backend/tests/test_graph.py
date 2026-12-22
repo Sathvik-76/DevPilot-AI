@@ -40,7 +40,7 @@ def test_rejection_rewrites_tests_and_asks_again(graph, monkeypatch):
 def test_feedback_survives_a_compile_error(graph, monkeypatch):
     prompts = []
     runs = iter([SandboxResult(status, "") for status in ("passed", "test_compile_error", "passed")])
-    monkeypatch.setattr(test_gen, "run_tests", lambda code, test_code: next(runs))
+    monkeypatch.setattr(test_gen, "run_tests", lambda code, test_code, project_files=(): next(runs))
     monkeypatch.setattr(llm, "ask", lambda system, prompt, max_tokens=1500: prompts.append(prompt) or "class T {}")
     start(graph, "write tests")
     graph.invoke(Command(resume={"approved": False, "feedback": "cover null input"}), CONFIG)

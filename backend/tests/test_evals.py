@@ -38,7 +38,7 @@ def test_too_few_caught_fails_the_run(monkeypatch, tmp_path):
     # The fake sandbox says "passed" for everything, so every bug counts as missed.
     monkeypatch.setattr(run, "RESULTS", tmp_path)
     monkeypatch.setattr(llm, "ask", llm.ask)  # main() wraps llm.ask; this undoes it afterwards
-    monkeypatch.setattr(run, "run_tests", lambda code, test_code: SandboxResult("passed", ""))
+    monkeypatch.setattr(run, "run_tests", lambda code, test_code, project_files=(): SandboxResult("passed", ""))
     monkeypatch.setattr(sys, "argv", ["run", "--min-caught", "1"])
     with pytest.raises(SystemExit, match="FAILED"):
         run.main()

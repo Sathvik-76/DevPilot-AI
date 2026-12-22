@@ -1,0 +1,382 @@
+{
+  "averages": {
+    "recall": {
+      "names": 0.45,
+      "meaning": 0.8,
+      "both": 0.95
+    },
+    "reciprocal_rank": {
+      "names": 0.38333333333333336,
+      "meaning": 0.7833333333333333,
+      "both": 0.9
+    }
+  },
+  "cases": [
+    {
+      "case": "uses_checkout_total",
+      "expected": [
+        "DiscountPolicy.percentFor",
+        "Money.minusPercent",
+        "Order.subtotal"
+      ],
+      "names": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Money.minusPercent",
+          "DiscountPolicy.percentFor",
+          "Order.subtotal",
+          "Order.customer",
+          "Money"
+        ]
+      },
+      "meaning": {
+        "recall": 1.0,
+        "reciprocal_rank": 0.5,
+        "found": [
+          "DiscountPolicy",
+          "DiscountPolicy.percentFor",
+          "Money.minusPercent",
+          "Order.subtotal",
+          "Order"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Money.minusPercent",
+          "DiscountPolicy.percentFor",
+          "DiscountPolicy",
+          "Order.subtotal",
+          "Money"
+        ]
+      }
+    },
+    {
+      "case": "uses_find_order",
+      "expected": [
+        "Order.status",
+        "OrderRepository.find"
+      ],
+      "names": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Order.status",
+          "OrderRepository.find",
+          "Order",
+          "OrderRepository",
+          "Order.Order"
+        ]
+      },
+      "meaning": {
+        "recall": 0.5,
+        "reciprocal_rank": 0.3333333333333333,
+        "found": [
+          "Order",
+          "OrderRepository",
+          "Order.status",
+          "Status",
+          "Order.items"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Order.status",
+          "Order",
+          "OrderRepository",
+          "OrderRepository.find",
+          "Order.items"
+        ]
+      }
+    },
+    {
+      "case": "uses_reserve",
+      "expected": [
+        "Item",
+        "Warehouse.reserve"
+      ],
+      "names": {
+        "recall": 1.0,
+        "reciprocal_rank": 0.5,
+        "found": [
+          "Order.items",
+          "Warehouse.reserve",
+          "Item",
+          "Order",
+          "Warehouse"
+        ]
+      },
+      "meaning": {
+        "recall": 0.5,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Warehouse.reserve",
+          "Warehouse",
+          "Warehouse.receive",
+          "Order",
+          "Order.Order"
+        ]
+      },
+      "both": {
+        "recall": 0.5,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Warehouse.reserve",
+          "Warehouse",
+          "Order",
+          "Order.items",
+          "Order.Order"
+        ]
+      }
+    },
+    {
+      "case": "uses_charge",
+      "expected": [
+        "PaymentException",
+        "PaymentGateway.charge"
+      ],
+      "names": {
+        "recall": 1.0,
+        "reciprocal_rank": 0.3333333333333333,
+        "found": [
+          "Order.subtotal",
+          "Order.markPaid",
+          "PaymentGateway.charge",
+          "Order",
+          "PaymentException"
+        ]
+      },
+      "meaning": {
+        "recall": 0.5,
+        "reciprocal_rank": 0.5,
+        "found": [
+          "PaymentGateway",
+          "PaymentGateway.charge",
+          "Order.markPaid",
+          "PaymentGateway.refund",
+          "PaymentException.PaymentException"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 0.5,
+        "found": [
+          "Order.markPaid",
+          "PaymentGateway.charge",
+          "PaymentGateway",
+          "Order",
+          "PaymentException"
+        ]
+      }
+    },
+    {
+      "case": "uses_type_never_named",
+      "expected": [
+        "Customer.addPoints",
+        "Order.subtotal"
+      ],
+      "names": {
+        "recall": 0.5,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Order.subtotal",
+          "Order.customer",
+          "Order",
+          "Order.Order",
+          "Order.cancel"
+        ]
+      },
+      "meaning": {
+        "recall": 0.5,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Customer.addPoints",
+          "DiscountPolicy.percentFor",
+          "DiscountPolicy",
+          "Money",
+          "Customer"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Customer.addPoints",
+          "Order",
+          "Order.markPaid",
+          "Order.subtotal",
+          "Order.Order"
+        ]
+      }
+    },
+    {
+      "case": "similar_email_check",
+      "expected": [
+        "EmailValidator.isValid"
+      ],
+      "names": {
+        "recall": 0.0,
+        "reciprocal_rank": 0.0,
+        "found": []
+      },
+      "meaning": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "EmailValidator.isValid",
+          "EmailValidator",
+          "Customer.Customer",
+          "Customer.email",
+          "PaymentException"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "EmailValidator.isValid",
+          "EmailValidator",
+          "Customer.Customer",
+          "Customer.email",
+          "PaymentException"
+        ]
+      }
+    },
+    {
+      "case": "similar_retry_loop",
+      "expected": [
+        "Retry.withBackoff"
+      ],
+      "names": {
+        "recall": 0.0,
+        "reciprocal_rank": 0.0,
+        "found": []
+      },
+      "meaning": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Retry.withBackoff",
+          "Retry",
+          "Order.customer",
+          "Order",
+          "OrderRepository.save"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Retry.withBackoff",
+          "Retry",
+          "Order.customer",
+          "Order",
+          "OrderRepository.save"
+        ]
+      }
+    },
+    {
+      "case": "similar_password_storage",
+      "expected": [
+        "PasswordHasher.hash"
+      ],
+      "names": {
+        "recall": 0.0,
+        "reciprocal_rank": 0.0,
+        "found": []
+      },
+      "meaning": {
+        "recall": 1.0,
+        "reciprocal_rank": 0.5,
+        "found": [
+          "PasswordHasher",
+          "PasswordHasher.hash",
+          "Customer.Customer",
+          "EmailValidator",
+          "EmailValidator.isValid"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 0.5,
+        "found": [
+          "PasswordHasher",
+          "PasswordHasher.hash",
+          "Customer.Customer",
+          "EmailValidator",
+          "EmailValidator.isValid"
+        ]
+      }
+    },
+    {
+      "case": "similar_price_text",
+      "expected": [
+        "Money.format"
+      ],
+      "names": {
+        "recall": 0.0,
+        "reciprocal_rank": 0.0,
+        "found": []
+      },
+      "meaning": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Money.format",
+          "Money",
+          "Money.ofEuros",
+          "TaxRates",
+          "Money.plus"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "Money.format",
+          "Money",
+          "Money.ofEuros",
+          "TaxRates",
+          "Money.plus"
+        ]
+      }
+    },
+    {
+      "case": "similar_csv_export",
+      "expected": [
+        "CsvWriter.line"
+      ],
+      "names": {
+        "recall": 0.0,
+        "reciprocal_rank": 0.0,
+        "found": []
+      },
+      "meaning": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "CsvWriter.line",
+          "CsvWriter",
+          "CsvWriter.escape",
+          "Item",
+          "PaymentGateway.charge"
+        ]
+      },
+      "both": {
+        "recall": 1.0,
+        "reciprocal_rank": 1.0,
+        "found": [
+          "CsvWriter.line",
+          "CsvWriter",
+          "CsvWriter.escape",
+          "Item",
+          "PaymentGateway.charge"
+        ]
+      }
+    }
+  ]
+}

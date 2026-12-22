@@ -1,4 +1,5 @@
 from app import llm
+from app.agents.retrieval import related_code
 from app.state import State
 
 SYSTEM_PROMPT = (
@@ -12,5 +13,5 @@ SYSTEM_PROMPT = (
 
 
 def review(state: State):
-    prompt = f"Task: {state['task']}\n\n<code>\n{state['code']}\n</code>"
+    prompt = f"Task: {state['task']}\n\n<code>\n{state['code']}\n</code>" + related_code(state)
     return {"results": ["review: " + llm.ask(SYSTEM_PROMPT, prompt)], "done": ["review"]}

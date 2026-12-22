@@ -5,13 +5,16 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.chunker import qualified_path
+
 IMAGE = "devpilot-sandbox"
 TIMEOUT_SECONDS = 60
 
 # Runs inside the container. Each stage has its own exit code,
 # so we know what failed without parsing compiler output.
+# -sourcepath: javac compiles a project file only when the code really uses it.
 SCRIPT = """
-javac -d /work/out /src/main/*.java > /work/log 2>&1 || { tail -c 4000 /work/log; exit 10; }
+javac -sourcepath /src/project -d /work/out /src/main/*.java > /work/log 2>&1 || { tail -c 4000 /work/log; exit 10; }
 javac -cp /work/out:/opt/junit.jar -d /work/out /src/test/*.java > /work/log 2>&1 || { tail -c 4000 /work/log; exit 11; }
 java -jar /opt/junit.jar execute -cp /work/out --scan-classpath --fail-if-no-tests \
   --disable-banner --disable-ansi-colors --details=tree > /work/log 2>&1
@@ -36,7 +39,18 @@ def class_name(java: str) -> str:
     return match.group(1) if match else "Main"
 
 
-def run_tests(code: str, test_code: str) -> SandboxResult:
+def write_project(folder: Path, files: list[str]):
+    folder.mkdir()
+    for java in files:
+        # The path comes from the package and class name, never from the user, so it can't leave the folder.
+        name = qualified_path(java)
+        if name:
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(java, encoding="utf-8")
+
+
+def run_tests(code: str, test_code: str, project_files: list[str] = ()) -> SandboxResult:
     name = f"devpilot-{uuid.uuid4().hex[:8]}"
     with tempfile.TemporaryDirectory() as folder:
         Path(folder).chmod(0o755)  # Linux: lets the container's non-root user read it
@@ -44,6 +58,7 @@ def run_tests(code: str, test_code: str) -> SandboxResult:
             path = Path(folder, part, f"{class_name(java)}.java")
             path.parent.mkdir()
             path.write_text(java, encoding="utf-8")
+        write_project(Path(folder, "project"), project_files)
 
         command = [
             "docker", "run", "--rm", "--name", name,

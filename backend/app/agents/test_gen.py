@@ -3,7 +3,8 @@ from typing import Literal
 
 from langgraph.types import Command, interrupt
 
-from app import llm
+from app import code_index, llm
+from app.agents.retrieval import related_code
 from app.sandbox import run_tests
 from app.state import State
 
@@ -34,7 +35,7 @@ def extract_java(reply: str) -> str:
 
 
 def write_tests(state: State):
-    prompt = f"Task: {state['task']}\n\n<code>\n{state['code']}\n</code>"
+    prompt = f"Task: {state['task']}\n\n<code>\n{state['code']}\n</code>" + related_code(state)
     reviews = [result for result in state["results"] if result.startswith("review:")]
     if reviews:
         prompt += (
@@ -54,7 +55,9 @@ def write_tests(state: State):
 
 
 def run_in_sandbox(state: State):
-    result = run_tests(state["code"], state["test_code"])
+    # The code may use other classes of its project, so the compiler needs those too.
+    project_files = code_index.load_files(state["project"]) if state.get("project") else []
+    result = run_tests(state["code"], state["test_code"], project_files)
     return {"test_status": result.status, "test_output": result.output}
 
 
