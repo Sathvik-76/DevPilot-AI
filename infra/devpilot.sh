@@ -9,7 +9,10 @@ cd "$(dirname "$0")"
 
 VERSION=1.17.3
 SHA256=c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
-export AWS_REGION=us-east-1 AWS_PAGER=""
+# This account may only create things in its own region (AWS Settings > Project > Additional Info shows it).
+# Bedrock is the exception, so the app still calls the models in us-east-1.
+export AWS_REGION=ap-south-1 AWS_PAGER=""
+export TF_VAR_region=$AWS_REGION
 # CloudShell keeps only 1 GB in your home folder, and Terraform's AWS plugin nearly fills that.
 TOOLS=/tmp/devpilot-tools
 mkdir -p "$TOOLS/plugins"
@@ -34,7 +37,8 @@ case "${1:-}" in
   base)
     # Terraform keeps its list of what it created here, so it survives when CloudShell is reset.
     if ! aws s3api head-bucket --bucket "$bucket" >/dev/null 2>&1; then
-      aws s3api create-bucket --bucket "$bucket" >/dev/null
+      aws s3api create-bucket --bucket "$bucket" \
+        --create-bucket-configuration "LocationConstraint=$AWS_REGION" >/dev/null
       aws s3api put-bucket-versioning --bucket "$bucket" --versioning-configuration Status=Enabled
     fi
     init base

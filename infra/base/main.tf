@@ -11,8 +11,13 @@ terraform {
   }
 }
 
+variable "region" {
+  description = "Where DevPilot runs. The AWS account allows only its own region, so ../devpilot.sh sets this."
+  type        = string
+}
+
 provider "aws" {
-  region = "us-east-1"
+  region = var.region
   default_tags { tags = { Project = "devpilot" } }
 }
 
@@ -144,7 +149,7 @@ resource "aws_iam_role_policy" "sandbox" {
       Effect    = "Deny"
       Action    = "*"
       Resource  = "*"
-      Condition = { ArnEquals = { "lambda:SourceFunctionArn" = "arn:aws:lambda:us-east-1:${data.aws_caller_identity.me.account_id}:function:devpilot-sandbox" } }
+      Condition = { ArnEquals = { "lambda:SourceFunctionArn" = "arn:aws:lambda:${var.region}:${data.aws_caller_identity.me.account_id}:function:devpilot-sandbox" } }
     },
   ] })
 }
@@ -206,12 +211,12 @@ resource "aws_iam_role_policy" "deploy" {
     {
       Effect   = "Allow"
       Action   = ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:UpdateFunctionCode"]
-      Resource = "arn:aws:lambda:us-east-1:${data.aws_caller_identity.me.account_id}:function:devpilot-sandbox"
+      Resource = "arn:aws:lambda:${var.region}:${data.aws_caller_identity.me.account_id}:function:devpilot-sandbox"
     },
     {
       Effect   = "Allow"
       Action   = ["ecs:DescribeServices", "ecs:UpdateService"]
-      Resource = "arn:aws:ecs:us-east-1:${data.aws_caller_identity.me.account_id}:service/devpilot/api"
+      Resource = "arn:aws:ecs:${var.region}:${data.aws_caller_identity.me.account_id}:service/devpilot/api"
     },
   ] })
 }

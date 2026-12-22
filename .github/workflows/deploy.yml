@@ -16,6 +16,7 @@ permissions:
 concurrency: deploy # one at a time
 
 env:
+  REGION: ap-south-1 # the same as in infra/devpilot.sh
   COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
@@ -35,11 +36,11 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: us-east-1
+          aws-region: ${{ env.REGION }}
 
       - name: Build and upload the images
         run: |
-          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com"
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$REGION.amazonaws.com"
           aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
           # --provenance=false: Lambda refuses images that carry build records.
           docker build --provenance=false -t "$registry/devpilot-api:latest" -t "$registry/devpilot-api:$COMMIT" backend

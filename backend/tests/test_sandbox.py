@@ -121,6 +121,12 @@ def test_lambda_never_mixes_code(monkeypatch):
         "main/Calc.java", "test/CalcTest.java", "project/com/shop/Money.java"}
 
 
+def test_lambda_client_uses_its_own_region(monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("SANDBOX_REGION", "ap-south-1")
+    assert sandbox.lambda_client().meta.region_name == "ap-south-1"
+
+
 def test_lambda_handler():
     def run(script, timeout=10):
         return handler({"script": script, "files": {"main/A.java": "class A {}"}, "timeout": timeout}, None)

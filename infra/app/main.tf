@@ -11,8 +11,13 @@ terraform {
   }
 }
 
+variable "region" {
+  description = "Where DevPilot runs. The AWS account allows only its own region, so ../devpilot.sh sets this."
+  type        = string
+}
+
 provider "aws" {
-  region = "us-east-1"
+  region = var.region
   default_tags { tags = { Project = "devpilot" } }
 }
 
@@ -30,7 +35,7 @@ variable "models" {
 
 data "terraform_remote_state" "base" {
   backend = "s3"
-  config  = { bucket = var.state_bucket, key = "base.tfstate", region = "us-east-1" }
+  config  = { bucket = var.state_bucket, key = "base.tfstate", region = var.region }
 }
 
 data "aws_caller_identity" "me" {}
@@ -199,7 +204,8 @@ resource "aws_ecs_task_definition" "api" {
     stopTimeout  = 120 # lets running work finish before a new version takes over
     portMappings = [{ containerPort = 8000 }]
     environment = [for name, value in merge(var.models, {
-      AWS_REGION       = "us-east-1"
+      AWS_REGION       = "us-east-1" # where the app calls Bedrock: the models were tested there
+      SANDBOX_REGION   = var.region
       SANDBOX_FUNCTION = aws_lambda_function.sandbox.function_name
       DATABASE_URL     = "postgresql://devpilot@${aws_db_instance.main.endpoint}/devpilot?sslmode=require"
     }) : { name = name, value = value }]
@@ -218,7 +224,7 @@ resource "aws_ecs_task_definition" "api" {
       logDriver = "awslogs"
       options = {
         awslogs-group         = aws_cloudwatch_log_group.api.name
-        awslogs-region        = "us-east-1"
+        awslogs-region        = var.region
         awslogs-stream-prefix = "api"
       }
     }
