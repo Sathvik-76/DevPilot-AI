@@ -1,6 +1,11 @@
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from app.sandbox import run_tests
+import pytest
+
+from app import llm
+from app.sandbox import SandboxResult, run_tests
+from evals import run
 from evals.cases import CASES
 from tests.test_sandbox import junit, needs_docker
 
@@ -15,3 +20,25 @@ def test_every_case_has_a_real_bug():
     with ThreadPoolExecutor(1) as pool:
         results = list(pool.map(check, CASES))
     assert results == [(case.name, "test_failure", "passed") for case in CASES]
+
+
+@pytest.mark.parametrize("on_buggy, on_fixed, outcome", [
+    ("test_failure", "passed", "caught"),
+    ("passed", "passed", "missed"),
+    ("passed", "test_failure", "protects_bug"),
+    ("test_failure", "test_failure", "wrong_test"),
+    ("test_compile_error", "not_run", "did_not_run"),
+])
+def test_score(on_buggy, on_fixed, outcome):
+    assert run.score(on_buggy, on_fixed) == outcome
+
+
+def test_too_few_caught_fails_the_run(monkeypatch, tmp_path):
+    # The fake sandbox says "passed" for everything, so every bug counts as missed.
+    monkeypatch.setattr(run, "RESULTS", tmp_path)
+    monkeypatch.setattr(llm, "ask", llm.ask)  # main() wraps llm.ask; this undoes it afterwards
+    monkeypatch.setattr(run, "run_tests", lambda code, test_code: SandboxResult("passed", ""))
+    monkeypatch.setattr(sys, "argv", ["run", "--min-caught", "1"])
+    with pytest.raises(SystemExit, match="FAILED"):
+        run.main()
+    assert '"missed": 10' in (tmp_path / "with_review.json").read_text()
