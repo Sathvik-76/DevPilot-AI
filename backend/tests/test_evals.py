@@ -41,4 +41,4 @@ def test_too_few_caught_fails_the_run(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["run", "--min-caught", "1"])
     with pytest.raises(SystemExit, match="FAILED"):
         run.main()
-    assert '"missed": 10' in (tmp_path / "with_review.json").read_text()
+    assert f'"missed": {len(CASES)}' in (tmp_path / "with_review.json").read_text()

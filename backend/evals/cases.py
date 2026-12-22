@@ -179,4 +179,34 @@ public class Point {
         fix="    @Override\n    public int hashCode() { return 31 * x + y; }\n\n    @Override\n",
         proof="assertTrue(new java.util.HashSet<>(java.util.List.of(new Point(1, 2))).contains(new Point(1, 2)));",
     ),
+        # Added after the prompts were changed, so the prompts were never tuned on these.
+    Case(
+        name="discount",
+        code="""
+public class Discount {
+    /** The price after taking a percentage off, for example 200.0 with 10 percent off gives 180.0. */
+    public static double apply(double price, int percent) {
+        return price * percent / 100;
+    }
+}
+""",
+        bug="price * percent / 100",
+        fix="price - price * percent / 100",
+        proof="assertEquals(180.0, Discount.apply(200.0, 10), 0.001);",
+    ),
+    Case(
+        name="word_count",
+        code="""
+public class Words {
+    /** Counts the words in a text. Words are separated by one or more spaces. A blank text has 0 words. */
+    public static int count(String text) {
+        return text.split(" ").length;
+    }
+}
+""",
+        bug='text.split(" ").length',
+        fix='text.isBlank() ? 0 : text.trim().split(" +").length',
+        proof='assertEquals(2, Words.count("hello   world"));',
+    ),
+
 ]
