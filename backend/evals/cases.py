@@ -198,15 +198,15 @@ public class Discount {
         name="word_count",
         code="""
 public class Words {
-    /** Counts the words in a text. Words are separated by one or more spaces. A blank text has 0 words. */
+    /** Counts the words in a text. Words are separated by any amount of whitespace. A blank text has 0 words. */
     public static int count(String text) {
         return text.split(" ").length;
     }
 }
 """,
         bug='text.split(" ").length',
-        fix='text.isBlank() ? 0 : text.trim().split(" +").length',
-        proof='assertEquals(2, Words.count("hello   world"));',
+        fix='text.isBlank() ? 0 : text.trim().split("\\\\s+").length',
+                proof='assertEquals(2, Words.count("hello   world"));',
     ),
 
 ]

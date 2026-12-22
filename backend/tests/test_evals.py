@@ -16,7 +16,8 @@ def test_every_case_has_a_real_bug():
     def check(case):
         proof = junit(case.proof)
         return case.name, run_tests(case.code, proof).status, run_tests(case.fixed, proof).status
-
+    # Docker can be slow to start its first container. Don't let that count against a case.
+    run_tests(CASES[0].fixed, "class WarmUp {}")
     with ThreadPoolExecutor(1) as pool:
         results = list(pool.map(check, CASES))
     assert results == [(case.name, "test_failure", "passed") for case in CASES]

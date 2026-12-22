@@ -40,7 +40,8 @@ def write_tests(state: State):
         prompt += (
             f"\n\n<review>\n{reviews[0]}\n</review>\n"
             "For each real bug in the review, write a test that expects the correct behaviour, "
-            "so it fails until the bug is fixed."
+            "so it fails until the bug is fixed. "
+            "Don't test anything the review lists as risky code or style."
         )
     if state.get("test_code"):
         prompt += f"\n\n<last_tests>\n{state['test_code']}\n</last_tests>"
