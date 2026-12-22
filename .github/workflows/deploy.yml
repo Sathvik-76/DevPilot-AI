@@ -1,0 +1,64 @@
+name: Deploy
+
+# Builds both images, uploads them to AWS and restarts DevPilot if it's running there.
+# After every green CI run on main, or by hand with "Run workflow".
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # lets this job ask GitHub for a short-lived identity token
+
+concurrency: deploy # one at a time
+
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  deploy:
+    # "push" keeps pull requests out: their code isn't reviewed yet.
+    # Without the variable, AWS isn't set up yet and there's nothing to do.
+    if: >-
+      vars.AWS_DEPLOY_ROLE_ARN != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Build and upload the images
+        run: |
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          # --provenance=false: Lambda refuses images that carry build records.
+          docker build --provenance=false -t "$registry/devpilot-api:latest" -t "$registry/devpilot-api:$COMMIT" backend
+          docker build --provenance=false -t "$registry/devpilot-sandbox:latest" -t "$registry/devpilot-sandbox:$COMMIT" \
+            -f backend/sandbox/Dockerfile.lambda backend/sandbox
+          docker push --all-tags "$registry/devpilot-api"
+          docker push --all-tags "$registry/devpilot-sandbox"
+          echo "REGISTRY=$registry" >> "$GITHUB_ENV"
+
+      - name: Restart DevPilot with the new images
+        run: |
+          if ! status=$(aws ecs describe-services --cluster devpilot --services api --query 'services[0].status' --output text 2>&1); then
+            [[ "$status" == *ClusterNotFoundException* ]] || { echo "$status"; exit 1; }
+          fi
+          if [ "$status" != ACTIVE ]; then
+            echo "DevPilot isn't running on AWS, so the new images wait for the next ./devpilot.sh up"
+            exit 0
+          fi
+          aws lambda update-function-code --function-name devpilot-sandbox --image-uri "$REGISTRY/devpilot-sandbox:latest" > /dev/null
+          aws lambda wait function-updated-v2 --function-name devpilot-sandbox
+          aws ecs update-service --cluster devpilot --service api --force-new-deployment > /dev/null
+          aws ecs wait services-stable --cluster devpilot --services api

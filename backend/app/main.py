@@ -1,31 +1,51 @@
 import logging
+import os
+import secrets
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from threading import BoundedSemaphore
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Security
+from fastapi.security import APIKeyHeader
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 
-from app import code_index, llm
-from app.db import open_db, run_lock
+from app import code_index
+from app.db import is_locked, open_db, run_lock
 from app.graph import build_graph
 
 # Shows which model did which job, and how many tokens it used.
 logging.basicConfig()
-logging.getLogger("devpilot").setLevel(logging.INFO)
+log = logging.getLogger("devpilot")
+log.setLevel(logging.INFO)
+
+MAX_RUNS = 4  # at the same time. More would wait for database connections, and cost more at once.
+slots = BoundedSemaphore(MAX_RUNS)
+STEP_FAILED = "A step failed. The details are in the server log. Resume the run to try that step again."
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    with open_db() as (pool, saver):
+    # Leaving the inner "with" waits for running work. If the server is killed first, those runs can be resumed.
+    with open_db() as (pool, saver), ThreadPoolExecutor(MAX_RUNS) as workers:
         code_index.setup()
+        app.state.workers = workers
         app.state.pool = pool
         app.state.graph = build_graph(saver)
         yield
 
 
+def check_key(key: str | None = Security(APIKeyHeader(name="X-API-Key", auto_error=False))):
+    # Every run costs money, so the public server needs a key. Without API_KEY (your own machine) it's open.
+    expected = os.getenv("API_KEY")
+    if expected and not secrets.compare_digest((key or "").encode(), expected.encode()):
+        raise HTTPException(401, "Send your key in the X-API-Key header")
+
+
 app = FastAPI(title="DevPilot AI", lifespan=lifespan)
+KEY = [Depends(check_key)]
 
 
 class RunRequest(BaseModel):
@@ -51,86 +71,119 @@ class Decision(BaseModel):
 
 class RunResponse(BaseModel):
     run_id: str
-    status: str                   # waiting_for_approval, unfinished or finished
+    status: str                   # running, waiting_for_approval, unfinished or finished
     plan: list[str]               # the agents the supervisor picked
     plan_reason: str              # why, in its own words
     agents_run: list[str]
     results: list[str]
     approval: dict | None = None  # what the human has to decide on
+    error: str | None = None      # set when a step failed
 
 
 def config(run_id: str) -> dict:
     return {"configurable": {"thread_id": run_id}}
 
 
-def describe(run_id: str) -> RunResponse:
-    saved = app.state.graph.get_state(config(run_id))
-    if not saved.values:
-        raise HTTPException(404, "No run with this id")
+def status_of(saved) -> str:
     if saved.interrupts:
-        status = "waiting_for_approval"
-    elif saved.next:
-        status = "unfinished"  # still running, or it crashed
-    else:
-        status = "finished"
+        return "waiting_for_approval"
+    return "unfinished" if saved.next else "finished"
+
+
+def describe(run_id: str) -> RunResponse:
+    # Look at the lock first. The other way round, a run that ends in between would look unfinished.
+    running = is_locked(app.state.pool, run_id)
+    saved = app.state.graph.get_state(config(run_id))
+    if not saved.values and not running:
+        raise HTTPException(404, "No run with this id")
+    status = "running" if running else status_of(saved)
+    failed = status == "unfinished" and any(task.error for task in saved.tasks)
     return RunResponse(
         run_id=run_id,
         status=status,
         plan=saved.values.get("plan", []),
         plan_reason=saved.values.get("plan_reason", ""),
-        agents_run=saved.values["done"],
-        results=saved.values["results"],
-        approval=saved.interrupts[0].value if saved.interrupts else None,
+        agents_run=saved.values.get("done", []),
+        results=saved.values.get("results", []),
+        approval=saved.interrupts[0].value if status == "waiting_for_approval" else None,
+        error=STEP_FAILED if failed else None,
     )
 
 
-def advance(run_id: str, graph_input, expected: str | None = None) -> RunResponse:
-    with run_lock(app.state.pool, run_id) as locked:
-        if not locked:
-            raise HTTPException(409, "This run is already in progress")
-        if expected:
-            status = describe(run_id).status
-            if status != expected:
-                raise HTTPException(409, f"This run is {status}, not {expected}")
-        try:
+def work(run_id: str, graph_input, expected: str | None, started: Future):
+    """Runs in its own thread. `started` tells the waiting request that the run began, or why it can't."""
+    try:
+        with run_lock(app.state.pool, run_id) as locked:
+            if not locked:
+                raise HTTPException(409, "This run is already in progress")
+            if expected:
+                saved = app.state.graph.get_state(config(run_id))
+                if not saved.values:
+                    raise HTTPException(404, "No run with this id")
+                if status_of(saved) != expected:
+                    raise HTTPException(409, f"This run is {status_of(saved)}, not {expected}")
+            started.set_result(None)
             # "sync" saves each step before the next one starts.
             app.state.graph.invoke(graph_input, config(run_id), durability="sync")
-        except (BotoCoreError, ClientError) as error:
-            raise HTTPException(502, f"Run {run_id} stopped, resume it later. Bedrock said: {error}")
-        except llm.BadReply as error:
-            raise HTTPException(502, f"Run {run_id} stopped, resume it later. {error}")
-        return describe(run_id)
+    except Exception as error:
+        if not started.done():
+            started.set_exception(error)
+        else:
+            # LangGraph saved that this step failed, so GET /runs/{id} shows it. The details stay in our log.
+            log.exception("Run %s stopped", run_id)
+    finally:
+        slots.release()
 
 
-@app.put("/projects/{name}")
+def launch(run_id: str, graph_input, expected: str | None = None) -> RunResponse:
+    # A run takes minutes, but API Gateway gives up after 30 seconds. So we answer now and work in the background.
+    if not slots.acquire(blocking=False):
+        raise HTTPException(429, f"{MAX_RUNS} runs are already in progress, try again in a minute")
+    started = Future()
+    try:
+        app.state.workers.submit(work, run_id, graph_input, expected, started)
+    except RuntimeError:  # the server is shutting down
+        slots.release()
+        raise HTTPException(503, "The server is restarting, try again in a minute")
+    started.result()
+    return describe(run_id)
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.put("/projects/{name}", dependencies=KEY)
 def index_project(name: str, project: Project) -> dict:
     try:
         return code_index.index_project(name, project.files)
-    except (BotoCoreError, ClientError) as error:
-        raise HTTPException(502, f"Nothing was indexed. Bedrock said: {error}")
+    except (BotoCoreError, ClientError):
+        log.exception("Indexing %s failed", name)
+        raise HTTPException(502, "Nothing was indexed, because the embedding model could not be reached")
 
 
-@app.post("/runs")
+@app.post("/runs", status_code=202, dependencies=KEY)
 def start_run(request: RunRequest) -> RunResponse:
     graph_input = {"task": request.task, "code": request.code, "done": [], "results": []}
     if request.project:
         if not code_index.exists(request.project):
             raise HTTPException(404, "No project with this name. Index it first with PUT /projects/{name}")
         graph_input["project"] = request.project
-    return advance(str(uuid.uuid4()), graph_input)
+    return launch(str(uuid.uuid4()), graph_input)
 
 
-@app.get("/runs/{run_id}")
+@app.get("/runs/{run_id}", dependencies=KEY)
 def get_run(run_id: str) -> RunResponse:
     return describe(run_id)
 
 
-@app.post("/runs/{run_id}/decision")
+@app.post("/runs/{run_id}/decision", status_code=202, dependencies=KEY)
 def decide(run_id: str, decision: Decision) -> RunResponse:
-    return advance(run_id, Command(resume=decision.model_dump()), expected="waiting_for_approval")
+    return launch(run_id, Command(resume=decision.model_dump()), expected="waiting_for_approval")
 
 
-@app.post("/runs/{run_id}/resume")
+@app.post("/runs/{run_id}/resume", status_code=202, dependencies=KEY)
 def resume(run_id: str) -> RunResponse:
     # No new input: LangGraph carries on from the last saved step.
-    return advance(run_id, None, expected="unfinished")
+    return launch(run_id, None, expected="unfinished")
