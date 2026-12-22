@@ -3,11 +3,13 @@ import os
 import sys
 
 from app import llm
-from app.agents import test_gen
+from app.agents import supervisor, test_gen
 from app.db import open_db
 from app.graph import build_graph
+from tests.fakes import pick_agents
 
-llm.ask = lambda system_prompt, prompt, max_tokens=1500: "reply from before the crash"
+llm.ask = lambda job, system_prompt, prompt, **options: "reply from before the crash"
+supervisor.pick_agents = pick_agents
 test_gen.run_tests = lambda code, test_code, project_files=(): os._exit(1)  # like pulling the plug
 
 with open_db() as (pool, saver):

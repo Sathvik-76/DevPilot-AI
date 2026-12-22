@@ -1,0 +1,153 @@
+{
+  "counts": {
+    "caught": 12
+  },
+  "used": {
+    "review": {
+      "model": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+      "calls": 12,
+      "tokens_in": 2176,
+      "tokens_out": 3583
+    },
+    "test_gen": {
+      "model": "global.anthropic.claude-sonnet-4-6",
+      "calls": 12,
+      "tokens_in": 6431,
+      "tokens_out": 3551
+    }
+  },
+  "cases": [
+    {
+      "case": "string_equality",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review: TextMatcher\n\n## Real Bugs\n\n**Line 3: Incorrect equality check**\n- **Issue**: Uses reference equality (`==`) instead of value equality (`.equals()`)\n- **Problem**: The javadoc promises \"both strings contain the same text\" but `==` only checks if they're the same object in memory\n- **Example**: `same(\"hello\", new String(\"hello\"))` returns `false` despite containing identical text\n- **Fix**: `return (a == null && b == null) || (a != null && a.equals(b));`\n  - Or more concisely: `return Objects.equals(a, b);`\n\n## Risky Code\n\nNone identified beyond the bug above. The null-handling is actually correct for the stated requirement (\"Two nulls count as the same\").\n\n## Style\n\nNo style issues in this minimal code.\n\n---\n\n## Note on Your Request\n\nYou asked me to \"write tests,\" but my instructions are to review only, not write tests. However, the bug is clear: the implementation contradicts its own contract. The method should use `Objects.equals()` or equivalent logic to compare string content, not object identity."
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TextMatcherTest {\n\n    @Test\n    void sameContentStringsAreEqual() {\n        String a = new String(\"hello\");\n        String b = new String(\"hello\");\n        assertTrue(TextMatcher.same(a, b));\n    }\n\n    @Test\n    void differentContentStringsAreNotEqual() {\n        assertFalse(TextMatcher.same(\"hello\", \"world\"));\n    }\n\n    @Test\n    void twoNullsAreEqual() {\n        assertTrue(TextMatcher.same(null, null));\n    }\n\n    @Test\n    void nullAndNonNullAreNotEqual() {\n        assertFalse(TextMatcher.same(null, \"hello\"));\n        assertFalse(TextMatcher.same(\"hello\", null));\n    }\n\n    @Test\n    void identicalStringLiteralsAreEqual() {\n        assertTrue(TextMatcher.same(\"hello\", \"hello\"));\n    }\n}\n"
+    },
+    {
+      "case": "skips_last_item",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review: Totals.java\n\n## Real Bugs\n\n**Line 5: Off-by-one error in loop condition**\n```java\nfor (int i = 0; i < values.length - 1; i++) {\n```\nThe loop condition `values.length - 1` skips the last element. The javadoc promises \"adds up all values\" but the last value is never added.\n\n**Fix:**\n```java\nfor (int i = 0; i < values.length; i++) {\n```\n\n## Risky Code\n\n**Line 4: No null check**\n```java\npublic static int sum(int[] values) {\n```\nCalling `sum(null)` will throw `NullPointerException` on line 5. While the javadoc doesn't explicitly promise null-safety, it should either handle null or document the requirement.\n\n**Fix (if null should be treated as empty):**\n```java\npublic static int sum(int[] values) {\n    if (values == null) {\n        return 0;\n    }\n    int total = 0;\n    for (int i = 0; i < values.length; i++) {\n        total += values[i];\n    }\n    return total;\n}\n```\n\nOr update javadoc: `@throws NullPointerException if values is null`\n\n## Style\n\nNo significant style issues.\n\n---\n\n**Note:** I've reviewed the code as requested. However, you asked me to \"write tests\" \u2014 per my instructions, I only review and do not write tests. The bugs identified above should be fixed before testing."
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TotalsTest {\n\n    @Test\n    void sumIncludesLastElement() {\n        int[] values = {1, 2, 3};\n        assertEquals(6, Totals.sum(values));\n    }\n\n    @Test\n    void sumSingleElement() {\n        int[] values = {42};\n        assertEquals(42, Totals.sum(values));\n    }\n\n    @Test\n    void sumEmptyArrayGivesZero() {\n        int[] values = {};\n        assertEquals(0, Totals.sum(values));\n    }\n\n    @Test\n    void sumTwoElements() {\n        int[] values = {5, 10};\n        assertEquals(15, Totals.sum(values));\n    }\n}\n"
+    },
+    {
+      "case": "int_overflow",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review\n\n## Real Bugs\n\n**Line 3: Integer overflow in middle calculation**\n- When `low` and `high` are large positive integers, `low + high` can overflow, producing incorrect results.\n- **Fix:** `return low + (high - low) / 2;`\n\n## Risky Code\n\nNone identified. The method doesn't promise null-safety or input validation, and the precondition `0 <= low <= high` is documented.\n\n## Style\n\nNone identified. The code is clear and well-commented.\n\n---\n\n**Note:** I was asked to review only, not write tests. If you need tests written, please make a separate request."
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class RangeTest {\n\n    @Test\n    void middleOverflowWithLargeValues() {\n        int low = Integer.MAX_VALUE - 1;\n        int high = Integer.MAX_VALUE;\n        int expected = Integer.MAX_VALUE - 1; // (MAX-1 + MAX) / 2 = MAX - 1 (rounded down)\n        assertEquals(expected, Range.middle(low, high));\n    }\n\n    @Test\n    void middleOverflowWithTwoLargeValues() {\n        int low = 1_000_000_000;\n        int high = 2_000_000_000;\n        int expected = 1_500_000_000;\n        assertEquals(expected, Range.middle(low, high));\n    }\n}\n"
+    },
+    {
+      "case": "integer_division",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review: Progress.java\n\n## Real Bugs\n\n**Line 3: Integer division loses precision**\n```java\nreturn done / total * 100;\n```\nThis performs integer division first (`done / total`), then multiplies by 100. For example, `percent(1, 4)` returns `0.0` instead of `25.0` because `1 / 4 = 0` in integer arithmetic.\n\n**Fix:**\n```java\nreturn (double) done / total * 100;\n```\n\n## Risky Code\n\n**Line 3: No validation of `total` parameter**\nThe javadoc claims \"total is always above 0\" but there's no enforcement. If `total <= 0` is passed, it will either return infinity, negative infinity, or cause a division by zero exception.\n\n**Fix:** Add validation:\n```java\nif (total <= 0) {\n    throw new IllegalArgumentException(\"total must be greater than 0\");\n}\n```\n\n**Line 3: No validation of `done` parameter**\nNegative values for `done` are not prevented, which could produce negative percentages (semantically invalid).\n\n**Fix:** Add validation:\n```java\nif (done < 0) {\n    throw new IllegalArgumentException(\"done cannot be negative\");\n}\n```\n\n## Style\n\n**Line 3: Missing cast clarity**\nWhile the fix above addresses the bug, consider making the intent even clearer:\n```java\nreturn (double) done / total * 100.0;\n```\nThe `100.0` (instead of `100`) makes it explicit that floating-point arithmetic is intended throughout."
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class ProgressTest {\n\n    @Test\n    public void testOneOfFourGivesTwentyFivePercent() {\n        assertEquals(25.0, Progress.percent(1, 4), 0.0001);\n    }\n\n    @Test\n    public void testOneOfTwoGivesFiftyPercent() {\n        assertEquals(50.0, Progress.percent(1, 2), 0.0001);\n    }\n\n    @Test\n    public void testOneOfThreeGivesThirtyThreePointThreePercent() {\n        assertEquals(33.3333, Progress.percent(1, 3), 0.001);\n    }\n\n    @Test\n    public void testThreeOfFourGivesSeventyFivePercent() {\n        assertEquals(75.0, Progress.percent(3, 4), 0.0001);\n    }\n\n    @Test\n    public void testAllDoneGivesOneHundredPercent() {\n        assertEquals(100.0, Progress.percent(4, 4), 0.0001);\n    }\n\n    @Test\n    public void testNoneDoneGivesZeroPercent() {\n        assertEquals(0.0, Progress.percent(0, 4), 0.0001);\n    }\n}\n"
+    },
+    {
+      "case": "leap_year",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review: Years.java\n\n## Real Bugs\n\n**Line 3: Incomplete leap year logic**\n- The method claims to determine leap years in the Gregorian calendar, but the implementation is incomplete.\n- Gregorian leap year rule: divisible by 4 AND (not divisible by 100 OR divisible by 400)\n- Current code misses the \"divisible by 400\" exception.\n- **Fix:** `return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);`\n- **Impact:** Years like 1900, 2100, 2200 are incorrectly identified as leap years when they are not.\n\n## Examples of the bug:\n- `isLeap(2000)` returns `false` (should be `true` - divisible by 400)\n- `isLeap(1900)` returns `true` (should be `false` - divisible by 100 but not 400)\n- `isLeap(2004)` returns `true` (correct by accident)\n\n---\n\n## Note on Test Request\n\nYou asked me to write tests, but per my instructions, I only review code and do not write tests. However, the test cases above demonstrate the bug clearly and would be essential to verify the fix."
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass YearsTest {\n\n    @Test\n    void year2000DivisibleBy400IsLeap() {\n        assertTrue(Years.isLeap(2000));\n    }\n\n    @Test\n    void year1900DivisibleBy100ButNot400IsNotLeap() {\n        assertFalse(Years.isLeap(1900));\n    }\n\n    @Test\n    void year2100DivisibleBy100ButNot400IsNotLeap() {\n        assertFalse(Years.isLeap(2100));\n    }\n\n    @Test\n    void year2200DivisibleBy100ButNot400IsNotLeap() {\n        assertFalse(Years.isLeap(2200));\n    }\n\n    @Test\n    void year2004DivisibleBy4IsLeap() {\n        assertTrue(Years.isLeap(2004));\n    }\n\n    @Test\n    void year2001NotDivisibleBy4IsNotLeap() {\n        assertFalse(Years.isLeap(2001));\n    }\n}\n"
+    },
+    {
+      "case": "boundary",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review\n\n## Real Bugs\n\n**Line 3: Boundary condition error**\n- The comment says \"50 euros or more\" but the code uses `>` instead of `>=`\n- Fix: `return euros >= 50;`\n\n## Risky Code\n\n**Line 2: No validation for negative input**\n- The method accepts negative euro amounts without validation\n- Consider: `if (euros < 0) throw new IllegalArgumentException(\"euros must be non-negative\");`\n\n## Style\n\nNo style issues found.\n\n---\n\n**Note:** You asked me to write tests, but my instructions are to review only, not write tests. The review above identifies the issues in the code."
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class ShippingTest {\n    @Test\n    void shippingIsFreeForExactlyFiftyEuros() {\n        assertTrue(Shipping.isFree(50), \"Shipping should be free for exactly 50 euros\");\n    }\n}\n"
+    },
+    {
+      "case": "max_of_negatives",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review: Temperatures\n\n## Real Bugs\n\n**Line 4: Incorrect initialization for negative temperatures**\n- The `highest` variable is initialized to `0`, but the javadoc promises \"The highest reading\" from the array. If all readings are negative (e.g., `[-5, -3, -10]`), the method returns `0` instead of `-3`.\n- **Fix:** Initialize to `Integer.MIN_VALUE` instead:\n```java\nint highest = Integer.MIN_VALUE;\n```\n\n## Risky Code\n\n**Line 3: No null check on input array**\n- The javadoc states \"The array always has at least one value\" but doesn't explicitly promise non-null. A null array will cause `NullPointerException`.\n- **Fix:** Add validation if null arrays are possible:\n```java\nif (readings == null || readings.length == 0) {\n    throw new IllegalArgumentException(\"readings array must not be null or empty\");\n}\n```\n\n## Style Issues\n\nNone significant for this small method.\n\n---\n\n## Note on Testing\n\nPer your instructions, I'm reviewing only\u2014not writing tests. However, the bug identified above should be caught by test cases like:\n- `highest(new int[]{-5, -3, -10})` should return `-3`, not `0`\n- `highest(new int[]{0})` should return `0`\n- `highest(new int[]{-1, 5, 3})` should return `5`"
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TemperaturesTest {\n\n    @Test\n    void highestWhenAllReadingsAreNegativeReturnsLeastNegative() {\n        assertEquals(-3, Temperatures.highest(new int[]{-5, -3, -10}));\n    }\n\n    @Test\n    void highestWhenSingleNegativeReadingReturnsThatReading() {\n        assertEquals(-1, Temperatures.highest(new int[]{-1}));\n    }\n\n    @Test\n    void highestWhenMixOfNegativeAndPositiveReturnsLargestPositive() {\n        assertEquals(5, Temperatures.highest(new int[]{-1, 5, 3}));\n    }\n\n    @Test\n    void highestWhenAllNegativeReturnsMaxNotZero() {\n        assertEquals(-1, Temperatures.highest(new int[]{-100, -1, -50}));\n    }\n}\n"
+    },
+    {
+      "case": "remove_while_looping",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review\n\n## Real Bugs\n\n**Line 10: Index skipping bug in loop**\n```java\nif (result.get(i).isBlank()) result.remove(i);\n```\nWhen an element is removed, all subsequent elements shift down by one index, but the loop counter `i` still increments. This causes the next element to be skipped.\n\n**Fix:** Use iterator or remove in reverse order:\n```java\nfor (int i = result.size() - 1; i >= 0; i--) {\n    if (result.get(i).isBlank()) result.remove(i);\n}\n```\n\nOr better, use iterator:\n```java\nvar it = result.iterator();\nwhile (it.hasNext()) {\n    if (it.next().isBlank()) it.remove();\n}\n```\n\nOr use streams:\n```java\nreturn items.stream()\n    .filter(s -> !s.isBlank())\n    .toList();\n```\n\n---\n\n## Risky Code\n\n**Line 7: Null input not validated**\nThe javadoc claims \"The input has no nulls\" but provides no null check. If a null list is passed, `NullPointerException` will occur at line 8. Consider adding:\n```java\nif (items == null) throw new IllegalArgumentException(\"items cannot be null\");\n```\n\n---\n\n## Style Issues\n\n**Line 9: Inefficient ArrayList copy**\nCopying the entire list then modifying it is less efficient than building a new list. The stream approach (mentioned above) is cleaner and more idiomatic Java."
+      ],
+      "test_code": "import org.junit.jupiter.api.Test;\nimport java.util.List;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class CleanerTest {\n\n    @Test\n    void consecutiveBlankStringsAreAllRemoved() {\n        // Two consecutive blank strings: the bug skips the second one\n        List<String> input = List.of(\"hello\", \" \", \"\", \"world\");\n        List<String> result = Cleaner.removeBlank(input);\n        assertEquals(List.of(\"hello\", \"world\"), result);\n    }\n\n    @Test\n    void adjacentBlankStringsAtStartAreAllRemoved() {\n        List<String> input = List.of(\"\", \"\", \"foo\");\n        List<String> result = Cleaner.removeBlank(input);\n        assertEquals(List.of(\"foo\"), result);\n    }\n\n    @Test\n    void adjacentBlankStringsAtEndAreAllRemoved() {\n        List<String> input = List.of(\"foo\", \" \", \"\");\n        List<String> result = Cleaner.removeBlank(input);\n        assertEquals(List.of(\"foo\"), result);\n    }\n\n    @Test\n    void multipleConsecutiveBlanksInMiddleAreAllRemoved() {\n        List<String> input = List.of(\"a\", \"\", \"\", \"\", \"b\");\n        List<String> result = Cleaner.removeBlank(input);\n        assertEquals(List.of(\"a\", \"b\"), result);\n    }\n\n    @Test\n    void allBlankStringsAreRemoved() {\n        List<String> input = List.of(\"\", \" \", \"\\t\", \"  \");\n        List<String> result = Cleaner.removeBlank(input);\n        assertTrue(result.isEmpty());\n    }\n}\n"
+    },
+    {
+      "case": "missing_brackets",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review\n\n## Real Bugs\n\n**Line 3: Operator precedence bug**\n```java\nreturn admin || owner && !locked;\n```\nThis evaluates as `admin || (owner && !locked)` due to `&&` having higher precedence than `||`. \n\nThe comment says \"Admins and owners can edit, but nobody can edit a locked document\" \u2014 implying admins should also be blocked by locks. The code allows admins to edit locked documents.\n\n**Fix:**\n```java\nreturn (admin || owner) && !locked;\n```\n\n## Risky Code\n\nNone identified. The method has clear contracts and no missing null checks are promised.\n\n## Style\n\nNone identified. The method is concise and readable (once the precedence bug is fixed).\n\n---\n\n**Note:** I review code only; I don't write tests per your instructions. However, the bug above would be caught by a test case like:\n- `canEdit(true, false, true)` should return `false` but currently returns `true`"
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class AccessTest {\n\n    @Test\n    void adminCannotEditLockedDocument() {\n        // Admin, not owner, locked -> should be false (nobody can edit locked)\n        assertFalse(Access.canEdit(true, false, true));\n    }\n\n    @Test\n    void adminOwnerCannotEditLockedDocument() {\n        // Admin and owner, locked -> should be false\n        assertFalse(Access.canEdit(true, true, true));\n    }\n\n    @Test\n    void adminCanEditUnlockedDocument() {\n        // Admin, not owner, not locked -> should be true\n        assertTrue(Access.canEdit(true, false, false));\n    }\n\n    @Test\n    void ownerCanEditUnlockedDocument() {\n        // Not admin, owner, not locked -> should be true\n        assertTrue(Access.canEdit(false, true, false));\n    }\n\n    @Test\n    void ownerCannotEditLockedDocument() {\n        // Not admin, owner, locked -> should be false\n        assertFalse(Access.canEdit(false, true, true));\n    }\n\n    @Test\n    void regularUserCannotEdit() {\n        // Not admin, not owner, not locked -> should be false\n        assertFalse(Access.canEdit(false, false, false));\n    }\n\n    @Test\n    void regularUserCannotEditLockedDocument() {\n        // Not admin, not owner, locked -> should be false\n        assertFalse(Access.canEdit(false, false, true));\n    }\n}\n"
+    },
+    {
+      "case": "equals_without_hashcode",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review: Point Class\n\n## Real Bugs\n\n**Line 13: Missing `hashCode()` implementation**\n- **Issue**: The class overrides `equals()` but not `hashCode()`. The Javadoc explicitly states points should work \"as keys in a HashMap or HashSet\", but violates the hashCode/equals contract: equal objects must have equal hash codes.\n- **Fix**: Add:\n```java\n@Override\npublic int hashCode() {\n    return Objects.hash(x, y);\n}\n```\n\n## Risky Code\n\nNone identified. The class is immutable and the equals implementation is correct in logic.\n\n## Style\n\n**Line 13: Unnecessary variable binding**\n- **Issue**: The pattern `other instanceof Point p` binds `p` but the variable name doesn't add clarity since `other` is already clear.\n- **Fix** (minor): This is acceptable modern Java style, though some prefer explicit casting for readability:\n```java\nreturn other instanceof Point && ((Point) other).x == x && ((Point) other).y == y;\n```\n(This is subjective; current code is fine.)\n\n---\n\n## Note on Test Request\n\nPer instructions, I review code but do not write tests. However, test cases should cover:\n- Equality of identical points\n- Inequality of different points\n- Reflexivity, symmetry, transitivity of equals\n- HashMap/HashSet behavior with Point keys (requires hashCode fix)\n- Null handling in equals"
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\n\nimport java.util.HashMap;\nimport java.util.HashSet;\n\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass PointTest {\n\n    @Test\n    void equalPointsShouldHaveEqualHashCodes() {\n        Point p1 = new Point(3, 7);\n        Point p2 = new Point(3, 7);\n        assertEquals(p1, p2, \"Points with same x and y should be equal\");\n        assertEquals(p1.hashCode(), p2.hashCode(),\n                \"Equal points must have equal hash codes\");\n    }\n\n    @Test\n    void equalPointsShouldBeFoundInHashSet() {\n        Point p1 = new Point(1, 2);\n        Point p2 = new Point(1, 2);\n        HashSet<Point> set = new HashSet<>();\n        set.add(p1);\n        assertTrue(set.contains(p2),\n                \"HashSet should contain a point equal to the one added\");\n    }\n\n    @Test\n    void equalPointsShouldWorkAsHashMapKeys() {\n        Point p1 = new Point(4, 5);\n        Point p2 = new Point(4, 5);\n        HashMap<Point, String> map = new HashMap<>();\n        map.put(p1, \"value\");\n        assertEquals(\"value\", map.get(p2),\n                \"HashMap should retrieve value using an equal point as key\");\n    }\n\n    @Test\n    void hashSetShouldNotContainDuplicatesOfEqualPoints() {\n        Point p1 = new Point(0, 0);\n        Point p2 = new Point(0, 0);\n        HashSet<Point> set = new HashSet<>();\n        set.add(p1);\n        set.add(p2);\n        assertEquals(1, set.size(),\n                \"HashSet should treat equal points as duplicates and store only one\");\n    }\n}\n"
+    },
+    {
+      "case": "discount",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review: Discount\n\n## Real Bugs\n\n**Line 3: Incorrect discount calculation**\n- The method promises \"price after taking a percentage off\" but returns `price * percent / 100`, which gives the discount amount, not the price after discount.\n- **Fix:** `return price * (100 - percent) / 100;`\n\n## Risky Code\n\n**Line 2: No input validation**\n- `percent` can be negative or greater than 100, producing nonsensical results\n- `price` can be negative\n- **Fix:** Add validation:\n  ```java\n  if (percent < 0 || percent > 100) {\n      throw new IllegalArgumentException(\"Percent must be between 0 and 100\");\n  }\n  if (price < 0) {\n      throw new IllegalArgumentException(\"Price cannot be negative\");\n  }\n  ```\n\n**Line 3: Floating-point precision**\n- Division may produce rounding errors with certain inputs\n- **Fix:** Consider using `BigDecimal` for financial calculations, or document the precision limitations\n\n## Style\n\n**Line 2: Method naming**\n- `apply` is vague; `applyDiscount` or `discountedPrice` would be clearer"
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class DiscountTest {\n\n    @Test\n    void tenPercentOffTwoHundredGivesOneEighty() {\n        assertEquals(180.0, Discount.apply(200.0, 10), 1e-9);\n    }\n\n    @Test\n    void zeroPercentOffLeavsPriceUnchanged() {\n        assertEquals(100.0, Discount.apply(100.0, 0), 1e-9);\n    }\n\n    @Test\n    void hundredPercentOffGivesZero() {\n        assertEquals(0.0, Discount.apply(100.0, 100), 1e-9);\n    }\n\n    @Test\n    void fiftyPercentOffHalvesThePrice() {\n        assertEquals(50.0, Discount.apply(100.0, 50), 1e-9);\n    }\n}\n"
+    },
+    {
+      "case": "word_count",
+      "outcome": "caught",
+      "on_buggy": "test_failure",
+      "on_fixed": "passed",
+      "attempts": 1,
+      "review": [
+        "review: # Code Review: Words.java\n\n## Real Bugs\n\n**Line 3: Incorrect word splitting logic**\n- **Issue**: `split(\" \")` splits only on single spaces, not \"any amount of whitespace\" as the comment promises. Multiple spaces, tabs, newlines, etc. will create empty strings in the result array.\n- **Example**: `\"hello  world\"` (two spaces) returns length 3, not 2\n- **Fix**: Use `split(\"\\\\s+\")` instead, or `trim().split(\"\\\\s+\")` to handle leading/trailing whitespace\n\n```java\nreturn text.trim().split(\"\\\\s+\").length;\n```\n\n**Line 3: Blank text handling is broken**\n- **Issue**: Empty string `\"\"` split by `\" \"` returns `[\"\"]` (length 1), not 0 as the comment promises\n- **Fix**: Add a check: `return text.trim().isEmpty() ? 0 : text.trim().split(\"\\\\s+\").length;`\n\n## Risky Code\n\n**Line 3: No null check**\n- **Issue**: Calling `count(null)` throws `NullPointerException`. While the comment doesn't explicitly promise null-safety, it's defensive to add one.\n- **Fix**: Add `if (text == null) return 0;` at the start, or document that null throws NPE\n\n## Style\n\nNo significant style issues beyond the bugs above.\n\n---\n\n## Corrected Implementation\n\n```java\npublic static int count(String text) {\n    if (text == null || text.trim().isEmpty()) {\n        return 0;\n    }\n    return text.trim().split(\"\\\\s+\").length;\n}\n```"
+      ],
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass WordsTest {\n\n    @Test\n    void multipleSpacesBetweenWordsShouldCountAsOneseparator() {\n        assertEquals(2, Words.count(\"hello  world\"));\n    }\n\n    @Test\n    void tabBetweenWordsShouldBeRecognizedAsWhitespace() {\n        assertEquals(2, Words.count(\"hello\\tworld\"));\n    }\n\n    @Test\n    void newlineBetweenWordsShouldBeRecognizedAsWhitespace() {\n        assertEquals(2, Words.count(\"hello\\nworld\"));\n    }\n\n    @Test\n    void emptyStringShouldHaveZeroWords() {\n        assertEquals(0, Words.count(\"\"));\n    }\n\n    @Test\n    void blankStringWithSpacesShouldHaveZeroWords() {\n        assertEquals(0, Words.count(\"   \"));\n    }\n}\n"
+    }
+  ]
+}

@@ -1,0 +1,149 @@
+{
+  "model": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+  "correct": {
+    "keywords": 8,
+    "model": 20
+  },
+  "cases": [
+    {
+      "task": "review this code",
+      "expected": "review",
+      "keywords": "review",
+      "model": "review",
+      "reason": "The user wants a code review to identify bugs, risky code, and style problems."
+    },
+    {
+      "task": "write tests for this class",
+      "expected": "test_gen",
+      "keywords": "test_gen",
+      "model": "test_gen",
+      "reason": "The user wants tests written for a Java class, which is the responsibility of the test generation agent."
+    },
+    {
+      "task": "review this code and write tests",
+      "expected": "review+test_gen",
+      "keywords": "review+test_gen",
+      "model": "review+test_gen",
+      "reason": "The task explicitly asks for both code review and test writing."
+    },
+    {
+      "task": "find the bugs in this code",
+      "expected": "review",
+      "keywords": "review",
+      "model": "review",
+      "reason": "The user wants to identify bugs in the code, which is a code review task."
+    },
+    {
+      "task": "check the latest changes",
+      "expected": "review",
+      "keywords": "test_gen",
+      "model": "review",
+      "reason": "Checking the latest changes requires reviewing the code for any bugs, risky patterns, or style issues."
+    },
+    {
+      "task": "is this the fastest way to do it?",
+      "expected": "review",
+      "keywords": "test_gen",
+      "model": "review",
+      "reason": "The user is asking about performance optimization, which requires analyzing the code for efficiency issues - this is a review task."
+    },
+    {
+      "task": "does this follow the contest rules in its Javadoc?",
+      "expected": "review",
+      "keywords": "test_gen",
+      "model": "review",
+      "reason": "You're asking me to check if the code follows contest rules according to its Javadoc, which requires reading and analyzing the code for compliance issues."
+    },
+    {
+      "task": "review my unit test, does it check the right thing?",
+      "expected": "review",
+      "keywords": "review+test_gen",
+      "model": "review",
+      "reason": "You want to verify if your unit test is checking the correct behavior, which requires code review and analysis."
+    },
+    {
+      "task": "is anything wrong with this?",
+      "expected": "review",
+      "keywords": "none",
+      "model": "review",
+      "reason": "You're asking me to check for problems in code, which requires a code review."
+    },
+    {
+      "task": "can I ship this safely?",
+      "expected": "review",
+      "keywords": "none",
+      "model": "review",
+      "reason": "You're asking if the code is safe to ship, which requires examining it for bugs, risky code, and potential issues."
+    },
+    {
+      "task": "prove that this works with JUnit",
+      "expected": "test_gen",
+      "keywords": "none",
+      "model": "test_gen",
+      "reason": "The user wants to verify the code works by writing and running JUnit tests."
+    },
+    {
+      "task": "I need better coverage here",
+      "expected": "test_gen",
+      "keywords": "none",
+      "model": "test_gen",
+      "reason": "You need test generation to improve code coverage with additional JUnit tests."
+    },
+    {
+      "task": "look for problems, then cover the edge cases with JUnit",
+      "expected": "review+test_gen",
+      "keywords": "none",
+      "model": "review+test_gen",
+      "reason": "The task requires finding problems in the code first, then writing JUnit tests to cover edge cases."
+    },
+    {
+      "task": "schau dir den Code an und such nach Fehlern",
+      "expected": "review",
+      "keywords": "none",
+      "model": "review",
+      "reason": "Der Benutzer möchte, dass der Code analysiert wird und nach Fehlern gesucht wird - das ist eine Review-Aufgabe."
+    },
+    {
+      "task": "review only, don't write any tests",
+      "expected": "review",
+      "keywords": "review+test_gen",
+      "model": "review",
+      "reason": "The user explicitly requests only a review and rules out test generation."
+    },
+    {
+      "task": "just the tests please, I already had it reviewed",
+      "expected": "test_gen",
+      "keywords": "review+test_gen",
+      "model": "test_gen",
+      "reason": "User explicitly wants only tests and has already completed a review, so only test generation is needed."
+    },
+    {
+      "task": "say hello",
+      "expected": "none",
+      "keywords": "none",
+      "model": "none",
+      "reason": "This task asks for a greeting, which neither code review nor test generation agents can perform."
+    },
+    {
+      "task": "translate the comments to French",
+      "expected": "none",
+      "keywords": "none",
+      "model": "none",
+      "reason": "Translating comments requires modifying the code, which neither the review nor test_gen agents perform."
+    },
+    {
+      "task": "rename the class to OrderService",
+      "expected": "none",
+      "keywords": "none",
+      "model": "none",
+      "reason": "Renaming a class is a code modification task that neither review nor test_gen agents perform."
+    },
+    {
+      "task": "what's the weather like today?",
+      "expected": "none",
+      "keywords": "none",
+      "model": "none",
+      "reason": "This task is about weather information, which is outside the scope of Java code review and testing services."
+    }
+  ]
+}

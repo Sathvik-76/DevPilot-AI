@@ -5,6 +5,7 @@ from langgraph.types import Command, interrupt
 
 from app import code_index, llm
 from app.agents.retrieval import related_code
+from app.chunker import same_package
 from app.sandbox import run_tests
 from app.state import State
 
@@ -50,8 +51,9 @@ def write_tests(state: State):
         prompt += f"\nThey did not compile:\n<errors>\n{state['test_output']}\n</errors>\nFix them."
     if state.get("feedback"):
         prompt += f"\nA human wants this changed:\n<feedback>\n{state['feedback']}\n</feedback>\nFollow it."
-    reply = llm.ask(SYSTEM_PROMPT, prompt, max_tokens=4000)
-    return {"test_code": extract_java(reply), "attempts": state.get("attempts", 0) + 1}
+    reply = llm.ask("test_gen", SYSTEM_PROMPT, prompt, max_tokens=12000)
+    test_code = same_package(extract_java(reply), state["code"])
+    return {"test_code": test_code, "attempts": state.get("attempts", 0) + 1}
 
 
 def run_in_sandbox(state: State):

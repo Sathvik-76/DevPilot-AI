@@ -29,7 +29,7 @@ def test_waits_for_approval_then_finishes(graph):
 
 def test_rejection_rewrites_tests_and_asks_again(graph, monkeypatch):
     prompts = []
-    monkeypatch.setattr(llm, "ask", lambda system, prompt, max_tokens=1500: prompts.append(prompt) or "class T {}")
+    monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: prompts.append(prompt) or "class T {}")
     start(graph, "write tests")
     again = graph.invoke(Command(resume={"approved": False, "feedback": "cover null input"}), CONFIG)
     assert "cover null input" in prompts[1]
@@ -41,7 +41,7 @@ def test_feedback_survives_a_compile_error(graph, monkeypatch):
     prompts = []
     runs = iter([SandboxResult(status, "") for status in ("passed", "test_compile_error", "passed")])
     monkeypatch.setattr(test_gen, "run_tests", lambda code, test_code, project_files=(): next(runs))
-    monkeypatch.setattr(llm, "ask", lambda system, prompt, max_tokens=1500: prompts.append(prompt) or "class T {}")
+    monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: prompts.append(prompt) or "class T {}")
     start(graph, "write tests")
     graph.invoke(Command(resume={"approved": False, "feedback": "cover null input"}), CONFIG)
     assert len(prompts) == 3

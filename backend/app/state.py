@@ -7,7 +7,9 @@ class State(TypedDict):
     code: str                                   # the Java code to work on
     project: str                                # optional: an indexed project the code belongs to
     related_code: str                           # what the retrieval agent found in that project
-    next: str                                   # which agent the supervisor picked
+    plan: list[str]                             # the agents the supervisor picked, in order
+    plan_reason: str                            # why it picked them
+    next: str                                   # which agent runs now
     done: Annotated[list[str], operator.add]    # agents that already ran
     results: Annotated[list[str], operator.add] # each agent's output
     test_code: str                              # the JUnit tests the LLM wrote

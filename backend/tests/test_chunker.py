@@ -1,4 +1,4 @@
-from app.chunker import chunk_file, names_in, qualified_path
+from app.chunker import chunk_file, names_in, qualified_path, same_package
 
 CODE = """
 package com.shop;
@@ -57,3 +57,11 @@ def test_qualified_path():
     assert qualified_path("class Helper {} public final class Foo {}") == "Foo.java"
     assert qualified_path("package ../../etc; class A {}") in ("etc/A.java", "A.java")
     assert qualified_path("// nothing here") is None
+
+
+def test_tests_get_the_package_of_the_code():
+    test = "import java.util.List;\nclass ATest {}"
+    assert same_package("package com.example;\n" + test, "class A {}") == "\n" + test  # invented
+    assert same_package("package com.example;\n" + test, "package shop;\nclass A {}") == "package shop;\n" + test
+    assert same_package(test, "package shop;\nclass A {}") == "package shop;\n" + test  # forgotten
+    assert same_package(test, "class A {}") == test

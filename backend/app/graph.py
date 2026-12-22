@@ -2,29 +2,9 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agents.retrieval import retrieve
 from app.agents.review import review
+from app.agents.supervisor import supervisor
 from app.agents.test_gen import after_run, approval, report_tests, run_in_sandbox, write_tests
 from app.state import State
-
-
-def wanted_agents(task: str) -> list[str]:
-    # Simple keyword routing. We replace this with an LLM decision later.
-    task = task.lower()
-    wanted = []
-    if "review" in task or "bug" in task:
-        wanted.append("review")
-    if "test" in task:
-        wanted.append("test_gen")
-    return wanted
-
-
-def supervisor(state: State):
-    wanted = wanted_agents(state["task"])
-    if wanted and state.get("project"):
-        wanted = ["retrieval", *wanted]  # first, so the other agents can use what it finds
-    for agent in wanted:
-        if agent not in state.get("done", []):
-            return {"next": agent}
-    return {"next": "finish"}
 
 
 builder = StateGraph(State)

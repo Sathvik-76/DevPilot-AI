@@ -14,4 +14,4 @@ SYSTEM_PROMPT = (
 
 def review(state: State):
     prompt = f"Task: {state['task']}\n\n<code>\n{state['code']}\n</code>" + related_code(state)
-    return {"results": ["review: " + llm.ask(SYSTEM_PROMPT, prompt)], "done": ["review"]}
+    return {"results": ["review: " + llm.ask("review", SYSTEM_PROMPT, prompt, max_tokens=8000)], "done": ["review"]}
