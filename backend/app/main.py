@@ -4,8 +4,9 @@ from contextlib import asynccontextmanager
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import FastAPI, HTTPException
 from langgraph.types import Command
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
+from app import code_index
 from app.db import open_db, run_lock
 from app.graph import build_graph
 
@@ -13,6 +14,7 @@ from app.graph import build_graph
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     with open_db() as (pool, saver):
+        code_index.setup()
         app.state.pool = pool
         app.state.graph = build_graph(saver)
         yield
@@ -24,6 +26,11 @@ app = FastAPI(title="DevPilot AI", lifespan=lifespan)
 class RunRequest(BaseModel):
     task: str
     code: str
+    project: str | None = None  # an indexed project this code belongs to
+
+
+class Project(BaseModel):
+    files: dict[str, str] = Field(min_length=1, max_length=500)  # path -> Java code. The limit caps the cost.
 
 
 class Decision(BaseModel):
@@ -84,9 +91,22 @@ def advance(run_id: str, graph_input, expected: str | None = None) -> RunRespons
         return describe(run_id)
 
 
+@app.put("/projects/{name}")
+def index_project(name: str, project: Project) -> dict:
+    try:
+        return code_index.index_project(name, project.files)
+    except (BotoCoreError, ClientError) as error:
+        raise HTTPException(502, f"Nothing was indexed. Bedrock said: {error}")
+
+
 @app.post("/runs")
 def start_run(request: RunRequest) -> RunResponse:
-    return advance(str(uuid.uuid4()), {"task": request.task, "code": request.code, "done": [], "results": []})
+    graph_input = {"task": request.task, "code": request.code, "done": [], "results": []}
+    if request.project:
+        if not code_index.exists(request.project):
+            raise HTTPException(404, "No project with this name. Index it first with PUT /projects/{name}")
+        graph_input["project"] = request.project
+    return advance(str(uuid.uuid4()), graph_input)
 
 
 @app.get("/runs/{run_id}")

@@ -57,3 +57,19 @@ def test_endless_loop_is_stopped(monkeypatch):
     assert run_tests(GOOD, junit("while (true) {}")).status == "timeout"
     running = subprocess.run(["docker", "ps", "-q", "--filter", f"ancestor={sandbox.IMAGE}"], capture_output=True, text=True)
     assert running.stdout == ""
+
+
+MONEY = "package com.shop; public class Money { public static int half(int cents) { return cents / 2; } }"
+SALE = "package com.shop; public class Sale { public static int price(int cents) { return Money.half(cents); } }"
+
+
+@needs_docker
+@pytest.mark.parametrize("files, status", [
+    ([MONEY], "passed"),
+    ([], "code_error"),
+    ([MONEY, "package com.shop; class Unused { broken"], "passed"),  # not used, so not compiled
+    ([MONEY, SALE.replace("Money.half(cents)", "0")], "passed"),     # the submitted code wins over the stored one
+])
+def test_code_can_use_its_project(files, status):
+    test = "package com.shop;\n" + junit("assertEquals(5, Sale.price(10));")
+    assert run_tests(SALE, test, files).status == status
