@@ -6,7 +6,7 @@ from app import code_index, embeddings, llm
 from app.code_index import index_project, merge, search
 from evals import retrieval
 from evals.retrieval_cases import CASES
-from tests.test_api import client, pytestmark  # noqa: F401  (needs Postgres, like the API tests)
+from tests.test_api import client, pytestmark, wait  # noqa: F401  (needs Postgres, like the API tests)
 
 FILES = {
     "Money.java": "public class Money { static int half(int cents) { return cents / 2; } }",
@@ -92,7 +92,7 @@ def test_agents_get_the_related_code(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: prompts.append(prompt) or "reply")
     assert client.put("/projects/test-a", json={"files": FILES}).json()["chunks"] == 4
     request = {"task": "review and write tests", "code": USES_MONEY, "project": "test-a"}
-    run = client.post("/runs", json=request).json()
+    run = wait(client, client.post("/runs", json=request))
     assert run["agents_run"] == ["retrieval", "review"]
     assert run["results"][0].startswith("retrieval: Money.half")
     assert len(prompts) == 2 and all("return cents / 2;" in prompt for prompt in prompts)

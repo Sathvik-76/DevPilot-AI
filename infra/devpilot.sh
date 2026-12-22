@@ -1,0 +1,66 @@
+#!/bin/bash
+# Creates and deletes DevPilot on AWS. Run it in AWS CloudShell, signed in as an administrator.
+#   ./devpilot.sh base       network, image store, GitHub's deploy role (about $0.10 a month)
+#   ./devpilot.sh up         the running app (about $0.04 an hour)
+#   ./devpilot.sh down       deletes the running app and its data
+#   ./devpilot.sh down-base  deletes the rest too
+set -euo pipefail
+cd "$(dirname "$0")"
+
+VERSION=1.17.3
+SHA256=c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+export AWS_REGION=us-east-1 AWS_PAGER=""
+# CloudShell keeps only 1 GB in your home folder, and Terraform's AWS plugin nearly fills that.
+TOOLS=/tmp/devpilot-tools
+mkdir -p "$TOOLS/plugins"
+export TF_PLUGIN_CACHE_DIR="$TOOLS/plugins" # both folders share one copy
+
+if [ ! -x "$TOOLS/terraform" ]; then
+  curl -fsSL -o "$TOOLS/terraform.zip" "https://releases.hashicorp.com/terraform/$VERSION/terraform_${VERSION}_linux_amd64.zip"
+  echo "$SHA256  $TOOLS/terraform.zip" | sha256sum -c --quiet
+  unzip -qo "$TOOLS/terraform.zip" terraform -d "$TOOLS"
+fi
+
+account=$(aws sts get-caller-identity --query Account --output text)
+bucket="devpilot-tfstate-$account"
+
+tf() { # tf <folder> <command...>
+  local folder=$1; shift
+  TF_DATA_DIR="$TOOLS/$folder" "$TOOLS/terraform" -chdir="$folder" "$@"
+}
+init() { tf "$1" init -input=false -reconfigure -backend-config="bucket=$bucket" -backend-config="region=$AWS_REGION" >/dev/null; }
+
+case "${1:-}" in
+  base)
+    # Terraform keeps its list of what it created here, so it survives when CloudShell is reset.
+    if ! aws s3api head-bucket --bucket "$bucket" >/dev/null 2>&1; then
+      aws s3api create-bucket --bucket "$bucket" >/dev/null
+      aws s3api put-bucket-versioning --bucket "$bucket" --versioning-configuration Status=Enabled
+    fi
+    init base
+    tf base apply
+    ;;
+  up)
+    for image in api sandbox; do
+      aws ecr describe-images --repository-name "devpilot-$image" --image-ids imageTag=latest >/dev/null ||
+        { echo "No $image image yet: run the Deploy workflow on GitHub first."; exit 1; }
+    done
+    init app
+    tf app apply -var "state_bucket=$bucket"
+    echo "Address: $(tf app output -raw url)/docs"
+    echo "Key:     $(aws ssm get-parameter --name /devpilot/api-key --with-decryption --query Parameter.Value --output text)"
+    ;;
+  down)
+    init app
+    tf app destroy -var "state_bucket=$bucket"
+    ;;
+  down-base)
+    init app
+    if [ -n "$(tf app state list)" ]; then echo "The app still exists. Run ./devpilot.sh down first."; exit 1; fi
+    init base
+    echo "This can take 20 minutes or more: AWS is slow to release the sandbox's network connection."
+    tf base destroy
+    echo "Only the bucket $bucket is left. Empty and delete it in the S3 console if you're done for good."
+    ;;
+  *) sed -n '2,6p' "$(basename "$0")"; exit 1 ;;
+esac
