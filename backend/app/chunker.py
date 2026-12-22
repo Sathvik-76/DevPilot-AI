@@ -107,6 +107,19 @@ def names_in(code: str) -> Names:
     return Names(declared, types - declared, calls)
 
 
+def package_line(code: str) -> str:
+    return next((text_of(n) for n in parse(code).children if n.type == "package_declaration"), "")
+
+
+def same_package(test_code: str, code: str) -> str:
+    """Puts the tests in the package of the code. Models like to invent one, and then nothing compiles."""
+    package = package_line(code)
+    invented = package_line(test_code)
+    if invented:
+        return test_code.replace(invented, package, 1)
+    return f"{package}\n{test_code}" if package else test_code
+
+
 def qualified_path(code: str) -> str | None:
     # com/shop/Money.java: the only place javac looks for the class com.shop.Money.
     root = parse(code)

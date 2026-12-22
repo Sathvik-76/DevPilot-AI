@@ -39,3 +39,12 @@ def test_review_findings_reach_the_test_writer(graph, monkeypatch):
     graph.invoke({"task": "review and write tests", "code": "class A {}", "done": [], "results": []}, CONFIG)
     assert "<review>" not in prompts[0]
     assert "uses == on strings" in prompts[1]
+
+
+def test_invented_package_is_removed_before_the_tests_run(graph, monkeypatch):
+    ran = []
+    monkeypatch.setattr(test_gen, "run_tests", lambda code, test_code, files=(): ran.append(test_code) or SandboxResult("passed", ""))
+    reply = "```java\npackage com.example;\nclass T {}\n```"
+    monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: reply)
+    graph.invoke({"task": "write tests", "code": "class A {}", "done": [], "results": []}, CONFIG)
+    assert "package" not in ran[0]
