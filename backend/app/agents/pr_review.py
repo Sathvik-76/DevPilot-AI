@@ -148,12 +148,12 @@ def after_combine(state: State) -> str:
     return "pr_approval" if github.can_post() else "finish"
 
 
-def pr_approval(state: State) -> Command[Literal["post_review", "__end__"]]:
+def pr_approval(state: State) -> Command[Literal["post_review", "save_report"]]:
     # Posting is public and carries our name, so a human sees the review first.
     decision = interrupt({"question": "Post this review on GitHub?", "review": state["review"]})
     if decision["approved"]:
         return Command(goto="post_review")
-    return Command(goto="__end__", update={"results": [f"pr_review: not posted. {decision['feedback']}"]})
+    return Command(goto="save_report", update={"results": [f"pr_review: not posted. {decision['feedback']}"]})
 
 
 def github_text(review: dict) -> tuple[str, list[dict]]:

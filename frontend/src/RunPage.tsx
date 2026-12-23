@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm"; // adds tables, which the model likes to write
-import { decide, resume, type Docs, type Run } from "./api";
+import { decide, getReport, resume, type Docs, type Run } from "./api";
 import { CodeView } from "./CodeView";
 import { DebugResult } from "./DebugResult";
 import { download } from "./download";
@@ -31,6 +31,7 @@ export function RunPage({ id }: { id: string }) {
       {run.status === "unfinished" && <Resume run={run} onAnswer={setRun} />}
       <Timeline run={run} />
       <Results run={run} />
+      {run.status === "finished" && <Report id={run.run_id} />}
     </div>
   );
 }
@@ -124,6 +125,17 @@ function Approval({ run, onAnswer }: AnswerProps) {
         <Button disabled={busy || approved === null}>{busy ? "Sending…" : "Send answer"}</Button>
       </form>
       <Problem error={error} retry={send} />
+    </div>
+  );
+}
+
+function Report({ id }: { id: string }) {
+  // A plain link can't send who we are, so we fetch the file and hand it to the browser.
+  const { run: load, busy, error } = useAction(async () => download(`devpilot-${id}.md`, await getReport(id)));
+  return (
+    <div className="grid justify-items-start gap-3">
+      <Button quiet disabled={busy} onClick={load}>Download the report</Button>
+      <Problem error={error} retry={load} />
     </div>
   );
 }

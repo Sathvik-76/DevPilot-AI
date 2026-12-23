@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { ApiError, saveKey } from "./api";
+import { needsSignIn } from "./auth";
+import { SignInButton } from "./SignIn";
 import { Button } from "./ui";
 
 /** Shows what went wrong. When the server wants a key, it asks for it and then tries again.
@@ -8,6 +10,7 @@ export function Problem({ error, retry }: { error: unknown; retry: () => void })
   const [key, setKey] = useState("");
   if (!error) return null;
 
+  if (error instanceof ApiError && error.status === 401 && needsSignIn()) return <SignInButton text={error.message} />;
   if (error instanceof ApiError && error.status === 401) {
     return (
       <form

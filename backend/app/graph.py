@@ -9,6 +9,7 @@ from app.agents.supervisor import supervisor
 from app.agents.test_gen import (
     after_more, after_run, approval, report_tests, run_in_sandbox, run_more_tests, write_more_tests, write_tests,
 )
+from app.report import save_report
 from app.state import State
 from app.tracing import Trace, traced
 
@@ -58,7 +59,7 @@ builder.add_conditional_edges(
     lambda state: state["next"],
     {
         "retrieval": "retrieval", "review": "review", "debug": "find_cause", "docs": "write_docs",
-        "test_gen": "write_tests", "finish": END,
+        "test_gen": "write_tests", "finish": "save_report",
     },
 )
 builder.add_edge("retrieval", "supervisor")
@@ -76,8 +77,12 @@ builder.add_edge("report_tests", "supervisor")
 # Pull requests.
 builder.add_conditional_edges("load_files", pr_review.one_per_file, ["review_file", "combine"])
 builder.add_edge("review_file", "combine")
-builder.add_conditional_edges("combine", pr_review.after_combine, {"pr_approval": "pr_approval", "finish": END})
-builder.add_edge("post_review", END)
+builder.add_conditional_edges("combine", pr_review.after_combine, {"pr_approval": "pr_approval", "finish": "save_report"})
+builder.add_edge("post_review", "save_report")
+
+# Every run ends here.
+add_step("save_report", save_report)
+builder.add_edge("save_report", END)
 
 
 def build_graph(checkpointer):

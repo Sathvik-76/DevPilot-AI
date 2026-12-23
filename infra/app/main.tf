@@ -45,6 +45,12 @@ variable "langsmith_key" {
   default     = false
 }
 
+variable "langsmith_endpoint" {
+  description = "Each LangSmith region has its own address and refuses keys from the others (403). This is its AWS region."
+  type        = string
+  default     = "https://aws.api.smith.langchain.com"
+}
+
 data "terraform_remote_state" "base" {
   backend = "s3"
   config  = { bucket = var.state_bucket, key = "base.tfstate", region = var.region }
@@ -56,6 +62,8 @@ locals {
   account = data.aws_caller_identity.me.account_id
   network = data.terraform_remote_state.base.outputs.network
   images  = data.terraform_remote_state.base.outputs.images
+  files   = "arn:aws:s3:::${data.terraform_remote_state.base.outputs.files_bucket}"
+  users   = data.terraform_remote_state.base.outputs.user_pool
   # Saved by "../devpilot.sh github-token" and "langsmith-key". Terraform only passes on their names and never reads them.
   saved_secrets = { for setting, name in merge(
     var.github_token ? { DEVPILOT_GITHUB_TOKEN = "github-token" } : {},
@@ -168,7 +176,7 @@ resource "aws_iam_role_policy" "start" {
   }] })
 }
 
-# Used by our own code while it runs: two Claude models, one embedding model and the sandbox.
+# Used by our own code while it runs: two Claude models, one embedding model, the sandbox and the files.
 resource "aws_iam_role" "api" {
   name               = "devpilot-api"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks.json
@@ -194,6 +202,9 @@ resource "aws_iam_role_policy" "api" {
       } }
     },
     { Effect = "Allow", Action = "lambda:InvokeFunction", Resource = aws_lambda_function.sandbox.arn },
+    { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${local.files}/*" },
+    # Without this right, S3 answers "access denied" instead of "no such file".
+    { Effect = "Allow", Action = "s3:ListBucket", Resource = local.files },
   ] })
 }
 
@@ -217,11 +228,16 @@ resource "aws_ecs_task_definition" "api" {
     stopTimeout  = 120 # lets running work finish before a new version takes over
     portMappings = [{ containerPort = 8000 }]
     environment = [for name, value in merge(var.models, {
-      AWS_REGION       = "us-east-1" # where the app calls Bedrock: the models were tested there
-      SANDBOX_REGION   = var.region
-      SANDBOX_FUNCTION = aws_lambda_function.sandbox.function_name
-      DATABASE_URL     = "postgresql://devpilot@${aws_db_instance.main.endpoint}/devpilot?sslmode=require"
-    }) : { name = name, value = value }]
+      AWS_REGION        = "us-east-1" # where the app calls Bedrock: the models were tested there
+      SANDBOX_REGION    = var.region
+      SANDBOX_FUNCTION  = aws_lambda_function.sandbox.function_name
+      FILES_REGION      = var.region
+      FILES_BUCKET      = data.terraform_remote_state.base.outputs.files_bucket
+      COGNITO_ISSUER    = local.users.issuer
+      COGNITO_DOMAIN    = local.users.domain
+      COGNITO_CLIENT_ID = aws_cognito_user_pool_client.web.id
+      DATABASE_URL      = "postgresql://devpilot@${aws_db_instance.main.endpoint}/devpilot?sslmode=require"
+    }, var.langsmith_key ? { LANGSMITH_ENDPOINT = var.langsmith_endpoint } : {}) : { name = name, value = value }]
     secrets = concat([
       { name = "PGPASSWORD", valueFrom = aws_ssm_parameter.secret["db-password"].arn }, # the Postgres driver reads this name
       { name = "API_KEY", valueFrom = aws_ssm_parameter.secret["api-key"].arn },
@@ -326,6 +342,37 @@ resource "aws_apigatewayv2_stage" "main" {
     throttling_rate_limit  = 10 # requests per second
     throttling_burst_limit = 20
   }
+}
+
+# --- Sign-in -----------------------------------------------------------------
+# The accounts are in ../base. This part knows DevPilot's address, and that is a new one after every "up".
+
+resource "aws_cognito_user_pool_client" "web" {
+  name                                 = "web"
+  user_pool_id                         = local.users.id
+  generate_secret                      = false # a web page can't keep a secret. PKCE protects the sign-in instead.
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_scopes                 = ["openid", "email"]
+  supported_identity_providers         = ["COGNITO"]
+  callback_urls                        = ["${aws_apigatewayv2_api.main.api_endpoint}/"]
+  logout_urls                          = ["${aws_apigatewayv2_api.main.api_endpoint}/"]
+  prevent_user_existence_errors        = "ENABLED"
+  access_token_validity                = 1
+  id_token_validity                    = 1
+  refresh_token_validity               = 1
+  token_validity_units {
+    access_token  = "hours"
+    id_token      = "hours"
+    refresh_token = "days"
+  }
+}
+
+# Without a style, Cognito shows no sign-in page for this client.
+resource "aws_cognito_managed_login_branding" "web" {
+  user_pool_id                = local.users.id
+  client_id                   = aws_cognito_user_pool_client.web.id
+  use_cognito_provided_values = true
 }
 
 output "url" {

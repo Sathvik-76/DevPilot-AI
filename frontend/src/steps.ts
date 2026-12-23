@@ -17,6 +17,7 @@ const NAMES: Record<string, string> = {
   review_file: "Review a file",
   pr_approval: "Your decision",
   post_review: "Post on GitHub",
+  save_report: "Save the report",
 };
 
 const DETAILS: Record<string, string> = {

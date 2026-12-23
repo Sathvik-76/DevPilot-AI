@@ -1,4 +1,5 @@
-# Everything that is free to leave in place: the network, the image store and GitHub's deploy role.
+# Everything that is almost free to leave in place: the network, the image store, GitHub's deploy role, the files and
+# the user accounts.
 # The parts that cost money by the hour are in ../app.
 terraform {
   required_version = ">= 1.11"
@@ -219,6 +220,80 @@ resource "aws_iam_role_policy" "deploy" {
       Resource = "arn:aws:ecs:${var.region}:${data.aws_caller_identity.me.account_id}:service/devpilot/api"
     },
   ] })
+}
+
+# --- Files -------------------------------------------------------------------
+# Uploaded projects and the reports of finished runs. Here and not in ../app, so they outlive the database.
+
+resource "aws_s3_bucket" "files" {
+  bucket        = "devpilot-files-${data.aws_caller_identity.me.account_id}"
+  force_destroy = true # "down-base" deletes the files too
+}
+
+resource "aws_s3_bucket_public_access_block" "files" {
+  bucket                  = aws_s3_bucket.files.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "files" {
+  bucket = aws_s3_bucket.files.id
+  rule {
+    id     = "delete-old-files"
+    status = "Enabled"
+    filter {}
+    expiration { days = 90 }
+  }
+}
+
+# --- User accounts -----------------------------------------------------------
+# Free for up to 10,000 people who sign in per month. Here, so accounts and passwords survive "down".
+
+resource "aws_cognito_user_pool" "main" {
+  name                     = "devpilot"
+  user_pool_tier           = "ESSENTIALS" # the smallest one with the new sign-in pages
+  username_attributes      = ["email"]
+  auto_verified_attributes = ["email"]
+
+  # Every run costs money, so strangers can't make their own account. "../devpilot.sh user" invites people.
+  admin_create_user_config { allow_admin_create_user_only = true }
+
+  password_policy {
+    minimum_length                   = 12
+    require_lowercase                = true
+    require_uppercase                = true
+    require_numbers                  = true
+    require_symbols                  = false
+    temporary_password_validity_days = 7
+  }
+
+  account_recovery_setting {
+    recovery_mechanism {
+      name     = "verified_email"
+      priority = 1
+    }
+  }
+}
+
+resource "aws_cognito_user_pool_domain" "main" {
+  # The address of the sign-in page. It has to be unique in the whole region, so a part of a hash is added.
+  domain                = "devpilot-${substr(sha256(data.aws_caller_identity.me.account_id), 0, 10)}"
+  user_pool_id          = aws_cognito_user_pool.main.id
+  managed_login_version = 2
+}
+
+output "files_bucket" {
+  value = aws_s3_bucket.files.bucket
+}
+
+output "user_pool" {
+  value = {
+    id     = aws_cognito_user_pool.main.id
+    issuer = "https://${aws_cognito_user_pool.main.endpoint}"
+    domain = "https://${aws_cognito_user_pool_domain.main.domain}.auth.${var.region}.amazoncognito.com"
+  }
 }
 
 output "network" {
