@@ -8,11 +8,15 @@ SYSTEM_PROMPT = (
     "then style. For each issue give the line and a fix. "
     "A real bug is code that breaks what its own names or comments promise. "
     "Missing null checks or input validation that nothing promises are risky code, not real bugs. "
-    "Only review: do not write tests. "
     + RULE
 )
 
 
 def review(state: State):
     prompt = f"Task: {state['task']}\n\n{wrap('code', state['code'])}" + related_code(state)
+    # The task can also ask for tests. Said last and as somebody else's job, because the model ignored it in the rules.
+    prompt += (
+        "\n\nYour part of this task is only the review. Another agent does the rest, for example the tests. "
+        "Reply with the review alone: no tests, no test ideas, and nothing about the other parts."
+    )
     return {"results": ["review: " + llm.ask("review", SYSTEM_PROMPT, prompt, max_tokens=8000)], "done": ["review"]}
