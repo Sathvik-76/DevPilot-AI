@@ -4,12 +4,14 @@ import secrets
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from pathlib import Path
 from threading import BoundedSemaphore
 
 import httpx
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, HTTPException, Security
 from fastapi.security import APIKeyHeader
+from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 
@@ -82,6 +84,8 @@ class RunResponse(BaseModel):
     plan_reason: str              # why, in its own words
     agents_run: list[str]
     results: list[str]
+    tests: dict | None = None     # the newest generated tests: status, code, output, attempts, coverage
+    pr_review: dict | None = None # the review of a pull request, as data
     approval: dict | None = None  # what the human has to decide on
     error: str | None = None      # set when a step failed
 
@@ -105,6 +109,14 @@ def describe(run_id: str) -> RunResponse:
         raise HTTPException(404, "No run with this id")
     status = "running" if running else status_of(saved)
     failed = status == "unfinished" and any(task.error for task in saved.tasks)
+    tests = {
+        "status": saved.values.get("test_status", ""),  # of the last test run, so it can be older than the code
+        "code": saved.values.get("test_code"),
+        "output": saved.values.get("test_output", ""),
+        "attempts": saved.values.get("attempts", 0),
+        "coverage": saved.values.get("coverage"),  # None until the test agent measures it
+        "first_coverage": saved.values.get("first_coverage"),
+    }
     return RunResponse(
         run_id=run_id,
         status=status,
@@ -112,6 +124,8 @@ def describe(run_id: str) -> RunResponse:
         plan_reason=saved.values.get("plan_reason", ""),
         agents_run=saved.values.get("done", []),
         results=saved.values.get("results", []),
+        tests=tests if tests["code"] else None,
+        pr_review=saved.values.get("review"),
         approval=saved.interrupts[0].value if status == "waiting_for_approval" else None,
         error=STEP_FAILED if failed else None,
     )
@@ -225,3 +239,10 @@ def decide(run_id: str, decision: Decision) -> RunResponse:
 def resume(run_id: str) -> RunResponse:
     # No new input: LangGraph carries on from the last saved step.
     return launch(run_id, None, expected="unfinished")
+
+
+# The web page, once "npm run build" has made it. The same server means the same address, so the browser needs no CORS
+# rules. It needs no key: the files hold no secrets. This must stay the last route, because it matches every address.
+UI = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if UI.is_dir():
+    app.mount("/", StaticFiles(directory=UI, html=True))

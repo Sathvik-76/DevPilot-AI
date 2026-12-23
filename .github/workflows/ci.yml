@@ -43,5 +43,23 @@ jobs:
       - run: pip install -r requirements.txt
       - run: docker build -t devpilot-sandbox sandbox
       - run: docker build -t devpilot-sandbox-lambda -f sandbox/Dockerfile.lambda sandbox
-      - run: docker build -t devpilot-api .
+      - run: docker build -t devpilot-api -f Dockerfile ..
+      - run: docker run --rm devpilot-api python -c "from app.main import UI; assert UI.is_dir()"
       - run: pytest
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build # also checks the types

@@ -57,6 +57,7 @@ def decide(client, run, **decision):
 def test_approve(client):
     run = start(client)
     assert run["status"] == "waiting_for_approval"
+    assert run["tests"].items() >= {"status": "passed", "code": "fake reply", "output": "ok", "attempts": 1}.items()
     done = wait(client, decide(client, run, approved=True))
     assert done["status"] == "finished"
     assert done["agents_run"] == ["review", "test_gen"]
@@ -82,7 +83,9 @@ def test_answers_before_the_run_is_done(client, monkeypatch):
         assert client.post(f"/runs/{run['run_id']}/resume").status_code == 409
     finally:
         go_on.set()
-    assert wait(client, response)["results"] == ["review: slow reply"]
+    done = wait(client, response)
+    assert done["results"] == ["review: slow reply"]
+    assert done["tests"] is None and done["pr_review"] is None
 
 
 def test_only_a_few_runs_at_once(client, monkeypatch):
@@ -189,4 +192,5 @@ def test_pull_request(client, monkeypatch):
     assert posted == []
     done = wait(client, decide(client, run, approved=True))
     assert (done["status"], done["agents_run"]) == ("finished", ["pr_review"])
+    assert done["pr_review"] == run["approval"]["review"]
     assert posted[0][3] == run["run_id"]
