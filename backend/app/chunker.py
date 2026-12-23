@@ -148,6 +148,17 @@ def add_tests(test_code: str, more: str, name: str) -> str:
     ])
 
 
+def cut_tests(test_code: str, class_name: str, names: set[str]) -> tuple[str, list[str]]:
+    """Takes the named methods out of one class. Returns the rest, and the methods it took out."""
+    source, cut = test_code.encode(), []
+    for node in walk(parse(test_code)):
+        if node.type == "class_declaration" and text_of(node.child_by_field_name("name")) == class_name:
+            cut = [m for m in members(node) if m.type in METHODS and text_of(m.child_by_field_name("name")) in names]
+    for method in reversed(cut):  # from the end, so the positions of the others stay right
+        source = source[:method.start_byte].rstrip() + source[method.end_byte:]
+    return source.decode(), [text_of(method) for method in cut]
+
+
 def qualified_path(code: str) -> str | None:
     # com/shop/Money.java: the only place javac looks for the class com.shop.Money.
     root = parse(code)

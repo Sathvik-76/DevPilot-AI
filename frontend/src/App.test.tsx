@@ -15,6 +15,7 @@ const waiting: Run = {
     status: "test_failure", code: "class ATest {}", output: "1 tests failed", attempts: 1,
     coverage: { lines: 4, lines_covered: 3, branches: 2, branches_covered: 1, never_ran: [7], half_tested: [] },
     first_coverage: null,
+    set_aside: ["@Test void guess() {}"],
   },
   approval: { question: "Keep these tests?" },
 };
@@ -88,11 +89,12 @@ test("text from the model can't load anything", async () => {
   expect(document.querySelector("main img, main a")).toBeNull();
 });
 
-test("shows coverage only when the server measured it", async () => {
+test("shows failed extra tests, and coverage only when the server measured it", async () => {
   answers = [waiting];
   openRunPage();
   await screen.findByText(/3 of 4 lines and 1 of 2 outcomes/);
   screen.getByText("Lines that never ran: 7");
+  screen.getByText("@Test void guess() {}");
   cleanup();
 
   answers = [{ ...waiting, tests: { ...waiting.tests!, coverage: null } }];

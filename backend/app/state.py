@@ -21,6 +21,8 @@ class State(TypedDict):
     more_tests: str                             # extra tests for missed lines, not accepted yet
     more_rounds: int                            # how many times extra tests were written
     more_errors: str                            # why the last extra tests did not compile
+    failed_tests: list[str]                     # names of the tests that fail
+    set_aside: list[str]                        # extra tests that failed, so they are not part of test_code
     gained: bool                                # True when the last extra tests reached something new
     feedback: str                               # what the human wants changed in the tests
     # Only for pull requests:

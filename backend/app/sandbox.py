@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 
@@ -18,6 +18,9 @@ from app.coverage import read_report
 IMAGE = "devpilot-sandbox"
 TIMEOUT_SECONDS = 60
 COVERAGE_MARK = "=== coverage ==="  # what the script prints between the test output and the coverage report
+
+# How JUnit names a failed test. Only names get through, no messages.
+FAILED = re.compile(r"MethodSource \[className = '([\w.$]+)', methodName = '([\w$]+)'")
 
 # The same script runs in both places. $SRC holds the Java files, $WORK is for output. Each stage has its own exit code,
 # so we know what failed without parsing compiler output.
@@ -41,6 +44,7 @@ tail -c 4000 $WORK/log
 echo "{COVERAGE_MARK}"
 java $QUICK -jar /opt/jacococli.jar report $WORK/jacoco.exec --classfiles $WORK/measured --xml $WORK/report.xml > /dev/null 2>&1 \\
   && grep -o '<line [^>]*>' $WORK/report.xml
+[ $code -eq 0 ] || grep -o "MethodSource .className = '[^']*', methodName = '[^']*'" $WORK/log
 [ $code -eq 0 ] && grep -q " 0 tests failed" $WORK/log || exit 12
 """
 
@@ -52,6 +56,7 @@ class SandboxResult:
     status: str
     output: str
     coverage: dict | None = None  # what the tests reached, see app/coverage.py. None when no tests ran.
+    failed: list[str] = field(default_factory=list)  # the tests that failed, as com.shop.MoneyTest.name
 
 
 def class_name(java: str) -> str:
@@ -79,6 +84,7 @@ def run_tests(code: str, test_code: str, project_files: list[str] = ()) -> Sandb
         # The last mark is ours: the tests can print one too, but only before it.
         result.output, _, report = result.output.rpartition(COVERAGE_MARK)
         result.coverage = read_report(report, code)
+        result.failed = sorted({".".join(names) for names in FAILED.findall(report)})
     return result
 
 

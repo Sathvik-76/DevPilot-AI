@@ -36,6 +36,7 @@ def run_case(name: str, code: str) -> dict:
         "first_status": first["test_status"], "final_status": state["test_status"],
         "first_wrong_tests": failed(first["test_output"]), "final_wrong_tests": failed(state["test_output"]),
         "extra_rounds": state["more_rounds"], "attempts": state["attempts"],
+        "set_aside": state["set_aside"],
         "gaps": list_gaps(state["coverage"], code) if has_gaps(state["coverage"]) else "",
         "test_code": state["test_code"], "test_output": state["test_output"],
     }
@@ -62,7 +63,8 @@ def main():
         for when in ("first", "final"):
             wrong = f"{row[f'{when}_wrong_tests']} wrong tests"
             print(f"{name:14} {when}: {show(row[when])}, {row[f'{when}_status']}, {wrong}")
-        print(f"{'':14} {row['attempts']} attempts, {row['extra_rounds']} extra rounds", flush=True)
+        print(f"{'':14} {row['attempts']} attempts, {row['extra_rounds']} extra rounds, "
+              f"{len(row['set_aside'])} failing extra tests set aside", flush=True)
         if row["gaps"]:
             print(f"{'':14} still missed: {len(row['gaps'].splitlines())} lines")
 

@@ -3,7 +3,7 @@ from langgraph.types import Command
 
 from app import llm, sandbox
 from app.agents import test_gen
-from app.chunker import add_tests
+from app.chunker import add_tests, cut_tests
 from app.coverage import has_gaps, list_gaps, read_report, summary
 from app.sandbox import COVERAGE_MARK, SandboxResult, run_tests
 from tests.test_graph import APPROVE, CONFIG, start
@@ -104,6 +104,43 @@ def test_added_tests_run():
     assert not has_gaps(result.coverage)
 
 
+def test_cut_only_from_one_class():
+    together = add_tests(OLD, MORE, "MissedCode1")
+    rest, cut = cut_tests(together, "MissedCode1", {"check"})  # both classes have a test with this name
+    assert 'assertEquals("pass", Grades.of(70))' in rest
+    assert "Grades.of(49)" not in rest
+    assert len(cut) == 1 and cut[0].startswith("@Test void check()") and "Grades.of(49)" in cut[0]
+
+
+WRONG = """
+import org.junit.jupiter.api.*;
+class MoreTest {
+    @Test void right() { Assertions.assertThrows(IllegalArgumentException.class, () -> Grades.of(-1)); }
+    /** 50 is enough, so this expects the wrong thing. */
+    @Test void check() { Assertions.assertEquals("fail", Grades.of(50)); }
+}
+"""
+
+
+@needs_docker
+@pytest.mark.parametrize("expected, status", [("pass", "passed"), ("fail", "test_failure")])
+def test_failing_extra_tests_are_set_aside(graph, monkeypatch, expected, status):
+    # In the second case an old test fails too. That one may point at a bug, so it must stay.
+    old = OLD.replace("package com.shop;", "").replace('"pass"', f'"{expected}"')
+    replies, prompts = iter([old, WRONG, "no more ideas"]), []
+    monkeypatch.setattr(test_gen, "run_tests", run_tests)
+    monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: prompts.append(prompt) or next(replies))
+    paused = graph.invoke({"task": "write tests", "code": GRADES, "done": [], "results": []}, CONFIG)
+    question = paused["__interrupt__"][0].value
+    assert question["test_status"] == status
+    assert f'assertEquals("{expected}", Grades.of(70))' in question["test_code"]
+    assert "void right()" in question["test_code"]
+    assert "Grades.of(50)" not in question["test_code"]
+    assert len(question["set_aside"]) == 1 and "Grades.of(50)" in question["set_aside"][0]
+    assert "Grades.of(50)" in prompts[2]
+    assert "1 extra tests failed" in graph.invoke(APPROVE, CONFIG)["results"][0]
+
+
 @needs_docker
 def test_whole_loop_with_real_java(graph, monkeypatch):
     # Only the model is fake: the first extra tests don't compile, the second ones do.
@@ -140,6 +177,7 @@ BETTER = HALF | {"branches_covered": 5, "half_tested": [3]}
     ([("passed", HALF), ("test_compile_error", None), ("passed", FULL)], 3, FULL),
     ([("passed", HALF), ("passed", BETTER), ("passed", BETTER)], 3, BETTER),
     ([("test_failure", HALF), ("test_failure", FULL)], 2, FULL),            # a failing test doesn't stop it
+    ([("passed", HALF), ("test_failure", FULL)], 2, HALF),                  # broken, but no test to blame
 ])
 def test_when_it_stops(graph, monkeypatch, results, calls, coverage):
     prompts = fake_loop(monkeypatch, *(SandboxResult(status, "output", found) for status, found in results))

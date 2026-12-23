@@ -5,7 +5,7 @@ from langgraph.types import Command, interrupt
 
 from app import code_index, llm
 from app.agents.retrieval import related_code
-from app.chunker import add_tests, same_package
+from app.chunker import add_tests, cut_tests, same_package
 from app.coverage import has_gaps, list_gaps, score, summary
 from app.sandbox import run_tests
 from app.state import State
@@ -55,6 +55,8 @@ def write_tests(state: State):
     if state.get("feedback"):
         if has_gaps(state.get("coverage")):  # the human sees this list too, and may ask for a line of it
             prompt += f"\nThey miss this:\n{wrap('missed', list_gaps(state['coverage'], state['code']))}"
+        if state.get("set_aside"):
+            prompt += f"\nThese extra tests failed and were set aside:\n{wrap('set-aside', set_aside_code(state))}"
         prompt += f"\nA human wants this changed:\n<feedback>\n{state['feedback']}\n</feedback>\nFollow it."
     reply = llm.ask("test_gen", SYSTEM_PROMPT, prompt, max_tokens=12000)
     test_code = same_package(extract_java(reply), state["code"])
@@ -72,6 +74,7 @@ def run_in_sandbox(state: State):
     return {
         "test_status": result.status, "test_output": result.output,
         "coverage": result.coverage, "first_coverage": result.coverage, "more_rounds": 0, "more_errors": "",
+        "failed_tests": result.failed, "set_aside": [],
     }
 
 
@@ -104,6 +107,12 @@ def write_more_tests(state: State):
             f"\n\nYour last try:\n{wrap('last-tests', state['more_tests'])}\n"
             f"It did not compile:\n{wrap('errors', state['more_errors'])}\nFix it."
         )
+    if state["set_aside"]:
+        # The model must not see what the code really returned: it would just expect that, right or wrong.
+        prompt += (
+            f"\n\nThese tests failed, so they were set aside:\n{wrap('set-aside', set_aside_code(state))}\n"
+            "Don't write them again, also not in another form."
+        )
     reply = llm.ask("test_gen", SYSTEM_PROMPT, prompt, max_tokens=12000)
     return {"more_tests": extract_java(reply), "more_rounds": state["more_rounds"] + 1}
 
@@ -111,16 +120,25 @@ def write_more_tests(state: State):
 def run_more_tests(state: State):
     # Plain code puts the new tests next to the old ones. The model never gets to rewrite a test that already runs,
     # because it could "fix" one that fails for a good reason.
-    together = add_tests(state["test_code"], state["more_tests"], f"MissedCode{state['more_rounds']}")
+    name = f"MissedCode{state['more_rounds']}"
+    together = add_tests(state["test_code"], state["more_tests"], name)
     result = run(state, together)
-    if score(result.coverage) > score(state["coverage"]):
+    # Extra tests aim at rare corners, where the model often guesses the result wrong. One that fails is not thrown
+    # away, because it may have found a bug. But it's shown apart, so it can't raise a false alarm in the real tests.
+    wrong = {test.split(".")[-1] for test in result.failed if test.split(".")[-2].endswith(f"${name}")}
+    together, cut = cut_tests(together, name, wrong)
+    set_aside = state["set_aside"] + cut
+    if cut:
+        result = run(state, together)
+    same_failures = (result.status, result.failed) == (state["test_status"], state["failed_tests"])
+    if same_failures and score(result.coverage) > score(state["coverage"]):
         return {
-            "test_code": together, "test_status": result.status, "test_output": result.output,
-            "coverage": result.coverage, "gained": True, "more_errors": "",
+            "test_code": together, "test_output": result.output, "coverage": result.coverage,
+            "set_aside": set_aside, "gained": True, "more_errors": "",
         }
     # Nothing new was reached, so the tests we had stay.
     errors = result.output if result.status == "test_compile_error" else ""
-    return {"gained": False, "more_errors": errors}
+    return {"gained": False, "more_errors": errors, "set_aside": set_aside}
 
 
 def after_more(state: State) -> str:
@@ -139,10 +157,25 @@ def approval(state: State) -> Command[Literal["write_tests", "report_tests"]]:
         "test_code": state["test_code"],
         "test_output": state["test_output"],
         "coverage": state.get("coverage"),
+        "set_aside": state.get("set_aside", []),
     })
     if decision["approved"]:
         return Command(goto="report_tests")
     return Command(goto="write_tests", update={"feedback": decision["feedback"], "attempts": 0})
+
+
+def set_aside_code(state: State) -> str:
+    return "\n\n".join(state["set_aside"])
+
+
+def set_aside_text(state: State) -> str:
+    if not state.get("set_aside"):
+        return ""
+    return (
+        f"\n\n{len(state['set_aside'])} extra tests failed and are not part of the tests above. "
+        "Most likely they expect the wrong thing, but they may point at a bug:\n\n"
+        f"```java\n{set_aside_code(state)}\n```"
+    )
 
 
 def coverage_text(state: State) -> str:
@@ -162,5 +195,6 @@ def report_tests(state: State):
         f"test_gen: {MESSAGES[state['test_status']]} (attempts: {state['attempts']})\n\n"
         f"{coverage_text(state)}"
         f"```java\n{state['test_code']}\n```\n\n{state['test_output']}"
+        f"{set_aside_text(state)}"
     )
     return {"results": [text], "done": ["test_gen"]}
