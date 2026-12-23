@@ -1,0 +1,8 @@
+# The API image is built from this folder and needs only two others.
+*
+!backend/app
+!backend/requirements.txt
+!frontend
+**/__pycache__
+**/node_modules
+**/dist

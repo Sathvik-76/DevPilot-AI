@@ -5,3 +5,5 @@ __pycache__/
 .terraform/
 *.tfstate*
 *.tfplan
+node_modules/
+dist/

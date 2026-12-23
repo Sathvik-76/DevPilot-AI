@@ -51,7 +51,7 @@ case "${1:-}" in
     done
     init app
     tf app apply -var "state_bucket=$bucket"
-    echo "Address: $(tf app output -raw url)/docs"
+    echo "Address: $(tf app output -raw url)"
     echo "Key:     $(aws ssm get-parameter --name /devpilot/api-key --with-decryption --query Parameter.Value --output text)"
     ;;
   down)

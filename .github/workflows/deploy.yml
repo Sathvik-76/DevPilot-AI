@@ -43,7 +43,8 @@ jobs:
           registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$REGION.amazonaws.com"
           aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
           # --provenance=false: Lambda refuses images that carry build records.
-          docker build --provenance=false -t "$registry/devpilot-api:latest" -t "$registry/devpilot-api:$COMMIT" backend
+          docker build --provenance=false -t "$registry/devpilot-api:latest" -t "$registry/devpilot-api:$COMMIT" \
+            -f backend/Dockerfile .
           docker build --provenance=false -t "$registry/devpilot-sandbox:latest" -t "$registry/devpilot-sandbox:$COMMIT" \
             -f backend/sandbox/Dockerfile.lambda backend/sandbox
           docker push --all-tags "$registry/devpilot-api"
