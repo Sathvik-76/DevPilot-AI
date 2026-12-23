@@ -14,7 +14,7 @@ MAX_CHARS = 16_000  # Titan refuses more than 8,192 tokens. Code has about 3 cha
 @cache
 def client():
     retries = Config(retries={"mode": "standard", "max_attempts": 6})  # wait and retry when throttled
-    return boto3.client("bedrock-runtime", region_name=os.getenv("AWS_REGION", "us-east-1"), config=retries)
+    return boto3.Session().client("bedrock-runtime", region_name=os.getenv("AWS_REGION", "us-east-1"), config=retries)
 
 
 def embed(text: str) -> list[float]:

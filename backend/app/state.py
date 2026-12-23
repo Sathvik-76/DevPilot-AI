@@ -17,3 +17,9 @@ class State(TypedDict):
     test_output: str                            # compiler or JUnit output
     attempts: int                               # how many times tests were written
     feedback: str                               # what the human wants changed in the tests
+    # Only for pull requests:
+    pull_request: dict                          # repo, number, title, body and the commit we review
+    files: list[dict]                           # its changed Java files: path, code, patch
+    skipped: list[str]                          # files we did not review, and why
+    file_reviews: Annotated[list[dict], operator.add]  # one per file, written at the same time
+    review: dict                                # everything together, for the human and for GitHub

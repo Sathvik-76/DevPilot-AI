@@ -6,13 +6,14 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from threading import BoundedSemaphore
 
+import httpx
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, HTTPException, Security
 from fastapi.security import APIKeyHeader
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 
-from app import code_index
+from app import code_index, github
 from app.db import is_locked, open_db, run_lock
 from app.graph import build_graph
 
@@ -54,6 +55,11 @@ class RunRequest(BaseModel):
     project: str | None = None  # an indexed project this code belongs to
 
 
+class PullRequest(BaseModel):
+    url: str                    # https://github.com/owner/repo/pull/1
+    project: str | None = None  # an indexed project the pull request belongs to
+
+
 class Project(BaseModel):
     files: dict[str, str] = Field(min_length=1, max_length=500)  # path -> Java code. The limit caps the cost.
 
@@ -81,7 +87,8 @@ class RunResponse(BaseModel):
 
 
 def config(run_id: str) -> dict:
-    return {"configurable": {"thread_id": run_id}}
+    # Reviews at most 4 files of a pull request at once, so Bedrock doesn't refuse us for too many calls.
+    return {"configurable": {"thread_id": run_id}, "max_concurrency": 4}
 
 
 def status_of(saved) -> str:
@@ -163,12 +170,40 @@ def index_project(name: str, project: Project) -> dict:
         raise HTTPException(502, "Nothing was indexed, because the embedding model could not be reached")
 
 
+def check_project(name: str):
+    if not code_index.exists(name):
+        raise HTTPException(404, "No project with this name. Index it first with PUT /projects/{name}")
+
+
 @app.post("/runs", status_code=202, dependencies=KEY)
 def start_run(request: RunRequest) -> RunResponse:
     graph_input = {"task": request.task, "code": request.code, "done": [], "results": []}
     if request.project:
-        if not code_index.exists(request.project):
-            raise HTTPException(404, "No project with this name. Index it first with PUT /projects/{name}")
+        check_project(request.project)
+        graph_input["project"] = request.project
+    return launch(str(uuid.uuid4()), graph_input)
+
+
+@app.post("/pull-requests", status_code=202, dependencies=KEY)
+def review_pull_request(request: PullRequest) -> RunResponse:
+    address = github.parse_url(request.url)
+    if not address:
+        raise HTTPException(422, "Send a link like https://github.com/owner/repo/pull/1")
+    if request.project:
+        check_project(request.project)
+    try:
+        pull = github.get_pull_request(*address)
+    except httpx.HTTPError as error:
+        log.exception("Reading the pull request failed")
+        if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 404:
+            raise HTTPException(404, "GitHub shows no pull request at this address")
+        raise HTTPException(502, "GitHub could not be reached, or its hourly limit is used up")
+    graph_input = {
+        "task": f"review pull request {address[0]}#{address[1]}", "code": "", "pull_request": pull,
+        "plan": ["pr_review"], "plan_reason": "Pull requests always go through the same steps.",
+        "done": [], "results": [],
+    }
+    if request.project:
         graph_input["project"] = request.project
     return launch(str(uuid.uuid4()), graph_input)
 
