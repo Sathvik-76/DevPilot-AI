@@ -1,3 +1,6 @@
+from langchain_core.documents import Document
+from langchain_core.retrievers import BaseRetriever
+
 from app import code_index
 from app.state import State
 from app.untrusted import wrap
@@ -5,11 +8,24 @@ from app.untrusted import wrap
 MAX_CHARS = 12_000  # keeps one huge method from filling the prompt
 
 
+class CodeRetriever(BaseRetriever):
+    """Our own hybrid search behind LangChain's standard interface, so LangSmith shows what each search found."""
+    project: str
+
+    def _get_relevant_documents(self, query: str, *, run_manager=None) -> list[Document]:
+        chunks = code_index.search(self.project, query)
+        return [Document(chunk["text"], metadata={k: v for k, v in chunk.items() if k != "text"}) for chunk in chunks]
+
+
 def find_related(project: str, code: str) -> tuple[str, str]:
     """Returns the related code itself, and a short list of what was found."""
-    chunks = code_index.search(project, code)
-    related = "\n\n".join(f"// {c['path']} line {c['line']}, class {c['class_name']}\n{c['text']}" for c in chunks)
-    found = ", ".join(f"{c['class_name']}.{c['name']}" if c["kind"] == "method" else c["class_name"] for c in chunks)
+    documents = CodeRetriever(project=project).invoke(code)
+    related = "\n\n".join(
+        f"// {d.metadata['path']} line {d.metadata['line']}, class {d.metadata['class_name']}\n{d.page_content}"
+        for d in documents
+    )
+    names = [(d.metadata["kind"], d.metadata["class_name"], d.metadata["name"]) for d in documents]
+    found = ", ".join(f"{owner}.{name}" if kind == "method" else owner for kind, owner, name in names)
     return related[:MAX_CHARS], found or "nothing related found"
 
 

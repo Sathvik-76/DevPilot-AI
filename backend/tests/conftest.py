@@ -1,3 +1,7 @@
+import os
+
+os.environ["LANGSMITH_TRACING"] = "false"  # before the app is imported: tests must never send traces anywhere
+
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 

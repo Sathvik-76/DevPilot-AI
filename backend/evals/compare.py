@@ -40,15 +40,15 @@ calls: ContextVar[list] = ContextVar("calls")  # the model calls of the side tha
 two_at_a_time = Semaphore(2)                   # more Java at once could make a small machine hit the time limit
 
 
-def counted_send(job: str, request: dict) -> dict:
+def counted_send(job, model, messages):
     start = time.perf_counter()
-    response = real_send(job, request)
-    used = response["usage"]
+    reply = real_send(job, model, messages)
+    used = reply.usage_metadata
     calls.get().append({
-        "model": request["modelId"], "seconds": time.perf_counter() - start,
-        "tokens_in": used["inputTokens"], "tokens_out": used["outputTokens"],
+        "model": model.model_id, "seconds": time.perf_counter() - start,
+        "tokens_in": used["input_tokens"], "tokens_out": used["output_tokens"],
     })
-    return response
+    return reply
 
 
 def sandbox(code: str, test_code: str, project_files=()) -> SandboxResult:

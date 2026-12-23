@@ -2,6 +2,7 @@ import json
 import sys
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from app import llm
 from evals import compare, one_prompt
@@ -76,10 +77,8 @@ class ShippingTest {
 
 
 def reply(text):
-    return {
-        "output": {"message": {"content": [{"text": text}]}}, "stopReason": "end_turn",
-        "usage": {"inputTokens": 1000, "outputTokens": 200},
-    }
+    used = {"input_tokens": 1000, "output_tokens": 200, "total_tokens": 1200}
+    return AIMessage(text, usage_metadata=used, response_metadata={"stopReason": "end_turn"})
 
 
 REAL_ASK = llm.ask
@@ -96,8 +95,8 @@ def real_ask(monkeypatch):
 def test_whole_comparison(monkeypatch, tmp_path, real_ask):
     # One prompt first writes tests that don't compile, then repairs them. It also raises a false alarm on correct code.
     # The agents get it right at once, and their extra tests add nothing.
-    def fake_bedrock(job, request):
-        system, prompt = request["system"][0]["text"], request["messages"][0]["content"][0]["text"]
+    def fake_bedrock(job, model, messages):
+        system, prompt = (message.content for message in messages)
         if system == one_prompt.SYSTEM_PROMPT:
             if "They did not compile" in prompt:
                 return reply(GOOD_TESTS)

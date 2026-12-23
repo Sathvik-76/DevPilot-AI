@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "devpilot": {
+      "command": "backend/.venv/bin/python",
+      "args": ["-m", "app.mcp_server"],
+      "env": { "PYTHONPATH": "backend" }
+    }
+  }
+}

@@ -64,13 +64,13 @@ def main():
     used = {}  # per job: model, calls and tokens. The tokens are what you pay for.
     real_send = llm.send
 
-    def counted_send(job, request):
-        response = real_send(job, request)
-        row = used.setdefault(job, {"model": request["modelId"], "calls": 0, "tokens_in": 0, "tokens_out": 0})
+    def counted_send(job, model, messages):
+        reply = real_send(job, model, messages)
+        row = used.setdefault(job, {"model": model.model_id, "calls": 0, "tokens_in": 0, "tokens_out": 0})
         row["calls"] += 1
-        row["tokens_in"] += response["usage"]["inputTokens"]
-        row["tokens_out"] += response["usage"]["outputTokens"]
-        return response
+        row["tokens_in"] += reply.usage_metadata["input_tokens"]
+        row["tokens_out"] += reply.usage_metadata["output_tokens"]
+        return reply
 
     llm.send = counted_send
 

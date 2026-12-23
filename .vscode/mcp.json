@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "devpilot": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["-m", "app.mcp_server"],
+      "env": { "PYTHONPATH": "${workspaceFolder}/backend" }
+    }
+  }
+}

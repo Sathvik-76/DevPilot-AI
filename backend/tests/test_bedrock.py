@@ -5,7 +5,7 @@ from threading import Event, Thread
 import pytest
 
 from app import embeddings, llm
-from tests.test_llm import HAIKU_45
+from tests.test_llm import HAIKU_45, ask
 
 
 @pytest.fixture
@@ -52,12 +52,10 @@ def forgetful_network(monkeypatch):
 
 def test_no_call_uses_an_old_connection(forgetful_network, monkeypatch):
     monkeypatch.setattr(llm.bedrock, "session", llm.bedrock.boto3.Session)  # not one with other credentials
-    request = {
-        "modelId": HAIKU_45, "messages": [{"role": "user", "content": [{"text": "hi"}]}],
-        "inferenceConfig": {"maxTokens": 10},
-    }
+    monkeypatch.setenv("BEDROCK_MODEL_ID", HAIKU_45)
+    monkeypatch.delenv("REVIEW_MODEL_ID", raising=False)
     for _ in range(3):
-        assert llm.send("review", request)["stopReason"] == "end_turn"
+        assert ask("review", "system", "prompt", max_tokens=10) == "hi"
         assert embeddings.embed("class A {}") == [0.5]
 
 
