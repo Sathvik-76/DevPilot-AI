@@ -109,14 +109,11 @@ def test_lambda_answers(monkeypatch, fake, status):
     assert run_tests(GOOD, junit("")).status == status
 
 
-def test_lambda_never_mixes_code(monkeypatch):
+def test_lambda_gets_every_file(monkeypatch):
     fake = FakeLambda({"exit_code": 0, "output": ""})
     monkeypatch.setenv("SANDBOX_FUNCTION", "devpilot-sandbox")
     monkeypatch.setattr(sandbox, "lambda_client", lambda: fake)
-    for code in (GOOD, GOOD, GOOD + " "):
-        run_tests(code, junit(""), [MONEY])
-    first, again, other = (call["TenantId"] for call in fake.calls)
-    assert first == again != other
+    run_tests(GOOD, junit(""), [MONEY])
     assert set(json.loads(fake.calls[0]["Payload"])["files"]) == {
         "main/Calc.java", "test/CalcTest.java", "project/com/shop/Money.java"}
 
@@ -140,16 +137,46 @@ def test_lambda_handler_hides_credentials(monkeypatch):
     assert "secret" not in handler({"script": "env", "files": {}, "timeout": 10}, None)["output"]
 
 
+def in_lambda_image(python, stdin):
+    # Read-only except /tmp, no network and not root, like the real thing.
+    command = ["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", "/tmp:mode=1777",
+               "--user", "1000", "-e", "AWS_LAMBDA_FUNCTION_NAME=test", "--entrypoint", "python3", LAMBDA_IMAGE]
+    code = "import json, sys; from lambda_handler import handler; " + python
+    done = subprocess.run([*command, "-c", code], input=stdin, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
 class LocalLambda:
     """Runs the real image and handler, without AWS."""
-    CALL = "import json, sys; from lambda_handler import handler; print(json.dumps(handler(json.load(sys.stdin), None)))"
+    def invoke(self, FunctionName, Payload):
+        answer = in_lambda_image("print(json.dumps(handler(json.load(sys.stdin), None)))", Payload)
+        return {"Payload": io.BytesIO(answer.encode())}
 
-    def invoke(self, FunctionName, TenantId, Payload):
-        # Read-only except /tmp, no network and not root, like the real thing.
-        command = ["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", "/tmp:mode=1777",
-                   "--user", "1000", "--entrypoint", "python3", LAMBDA_IMAGE, "-c", self.CALL]
-        done = subprocess.run(command, input=Payload, capture_output=True, text=True, check=True)
-        return {"Payload": io.BytesIO(done.stdout.encode())}
+
+LEAVE_THINGS = """
+(sh -c 'sleep 4242 & sleep 4242' > /dev/null 2>&1 &)
+echo x > /tmp/file; mkdir -p /tmp/folder/inside; ln -s /etc /tmp/link
+mkdir -p /tmp/locked/inside; chmod 000 /tmp/locked
+sleep 0.5
+"""
+LOOK_AROUND = """
+for name in file folder link locked; do [ -e /tmp/$name ] && echo $name; done
+for process in /proc/[0-9]*; do
+  case "$(tr '\\0' ' ' < $process/cmdline)" in *"sleep 4242 ") echo process;; esac
+done
+true
+"""
+
+
+@needs_lambda_image
+def test_nothing_survives_a_run():
+    # Lambda can use one machine for two runs, and the first may try to stay around.
+    runs = [{"script": script, "files": {}, "timeout": 10} for script in (LEAVE_THINGS + LOOK_AROUND, LOOK_AROUND)]
+    answers = in_lambda_image("print(json.dumps([handler(run, None) for run in json.load(sys.stdin)]))", json.dumps(runs))
+    first, second = json.loads(answers)
+    assert set(first["output"].split()) == {"file", "folder", "link", "locked", "process"}  # so the check itself works
+    assert second["output"] == ""
 
 
 @needs_lambda_image

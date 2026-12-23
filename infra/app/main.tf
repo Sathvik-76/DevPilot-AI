@@ -100,7 +100,7 @@ resource "aws_db_instance" "main" {
 
 # --- Sandbox -----------------------------------------------------------------
 # Runs code nobody has read. Three walls: its own small virtual machine, no network, no usable AWS rights
-# (its role is in ../base).
+# (its role is in ../base). Lambda may use a machine again, so lambda_handler.py cleans it after every run.
 
 resource "aws_lambda_function" "sandbox" {
   function_name = "devpilot-sandbox"
@@ -113,10 +113,6 @@ resource "aws_lambda_function" "sandbox" {
   vpc_config {
     subnet_ids         = local.network.private_subnets
     security_group_ids = [local.network.security_groups["sandbox"]]
-  }
-
-  tenancy_config {
-    tenant_isolation_mode = "PER_TENANT" # never reuses a machine for different submitted code
   }
 }
 

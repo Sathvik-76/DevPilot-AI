@@ -1,5 +1,4 @@
 # Compiles and runs untrusted Java. On your machine in a locked-down Docker container, on AWS in a Lambda function.
-import hashlib
 import json
 import os
 import re
@@ -61,9 +60,7 @@ def run_tests(code: str, test_code: str, project_files: list[str] = ()) -> Sandb
     files = source_files(code, test_code, project_files)
     function = os.getenv("SANDBOX_FUNCTION")
     if function:
-        # Lambda never shares an environment between tenants. One tenant per submitted code means
-        # that code can't touch anyone else's run, while its own retries still start fast.
-        return run_in_lambda(function, files, tenant=hashlib.sha256(code.encode()).hexdigest())
+        return run_in_lambda(function, files)
     return run_in_docker(files)
 
 
@@ -75,9 +72,9 @@ def lambda_client():
     return boto3.client("lambda", region_name=os.environ["SANDBOX_REGION"], config=config)
 
 
-def run_in_lambda(function: str, files: dict[str, str], tenant: str) -> SandboxResult:
+def run_in_lambda(function: str, files: dict[str, str]) -> SandboxResult:
     payload = {"script": SCRIPT, "files": files, "timeout": TIMEOUT_SECONDS}
-    response = lambda_client().invoke(FunctionName=function, TenantId=tenant, Payload=json.dumps(payload))
+    response = lambda_client().invoke(FunctionName=function, Payload=json.dumps(payload))
     answer = json.loads(response["Payload"].read())
     if "FunctionError" in response:  # it ran out of memory, or the tests killed it
         return SandboxResult("sandbox_error", answer.get("errorMessage", "The sandbox crashed."))
