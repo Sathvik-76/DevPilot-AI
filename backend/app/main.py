@@ -195,9 +195,12 @@ def review_pull_request(request: PullRequest) -> RunResponse:
         pull = github.get_pull_request(*address)
     except httpx.HTTPError as error:
         log.exception("Reading the pull request failed")
-        if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 404:
+        status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+        if status == 404:
             raise HTTPException(404, "GitHub shows no pull request at this address")
-        raise HTTPException(502, "GitHub could not be reached, or its hourly limit is used up")
+        if status == 401:
+            raise HTTPException(502, f"GitHub doesn't accept the token in {github.TOKEN}")
+        raise HTTPException(502, f"GitHub could not be used (status {status}). The details are in the server log")
     graph_input = {
         "task": f"review pull request {address[0]}#{address[1]}", "code": "", "pull_request": pull,
         "plan": ["pr_review"], "plan_reason": "Pull requests always go through the same steps.",

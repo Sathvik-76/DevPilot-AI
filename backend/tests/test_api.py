@@ -163,9 +163,9 @@ def test_key(client, monkeypatch):
 
 def test_pull_request(client, monkeypatch):
     def get_pull_request(repo, number):
-        if number == 404:
+        if number in (401, 404):
             request = httpx.Request("GET", "https://api.github.com")
-            raise httpx.HTTPStatusError("no", request=request, response=httpx.Response(404, request=request))
+            raise httpx.HTTPStatusError("no", request=request, response=httpx.Response(number, request=request))
         return {"repo": repo, "number": number, "title": "t", "body": "", "commit": "abc1234def", "changed_files": 1}
 
     file = {"path": "A.java", "code": "class A {}", "patch": "@@ -0,0 +1 @@\n+class A {}"}
@@ -182,6 +182,7 @@ def test_pull_request(client, monkeypatch):
 
     assert review("https://evil.example/o/r/pull/1").status_code == 422
     assert review("https://github.com/o/r/pull/404").status_code == 404
+    assert github.TOKEN in review("https://github.com/o/r/pull/401").json()["detail"]
     run = wait(client, review("https://github.com/o/r/pull/1"))
     assert run["status"] == "waiting_for_approval"
     assert "0 bugs" in run["approval"]["review"]["summary"]
