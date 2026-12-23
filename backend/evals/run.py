@@ -12,8 +12,10 @@ from app import llm
 from app.graph import build_graph
 from app.sandbox import run_tests
 from evals.cases import CASES, Case
+from evals.hard_cases import HARD_CASES
 
 RESULTS = Path(__file__).parent / "results"
+ALL_CASES = CASES + HARD_CASES
 
 
 def score(on_buggy: str, on_fixed: str) -> str:
@@ -52,7 +54,7 @@ def run_case(case: Case, task: str, plan: list[str]) -> dict:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-review", action="store_true", help="write tests without review findings")
-    parser.add_argument("--only", choices=[case.name for case in CASES], help="run one case")
+    parser.add_argument("--only", choices=[case.name for case in ALL_CASES], help="run one case")
     parser.add_argument("--min-caught", type=int, default=0, help="exit with an error below this number")
     parser.add_argument("--label", help="save to a file with this name, to compare models")
     args = parser.parse_args()
@@ -72,7 +74,7 @@ def main():
 
     task = "write tests" if args.no_review else "review this code and write tests"
     plan = ["test_gen"] if args.no_review else ["review", "test_gen"]
-    cases = [case for case in CASES if args.only in (None, case.name)]
+    cases = [case for case in ALL_CASES if args.only in (None, case.name)]
     # Docker can be slow to start its first container. Don't let that count against a case.
     run_tests(CASES[0].fixed, "class WarmUp {}")
     rows = []

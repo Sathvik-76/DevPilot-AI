@@ -32,14 +32,16 @@ def run_lock(pool: ConnectionPool, run_id: str):
                 conn.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (run_id,))
 
 
-def is_locked(pool: ConnectionPool, run_id: str) -> bool:
+def locked_runs(pool: ConnectionPool, run_ids: list[str]) -> set[str]:
+    """The runs that some server is working on right now."""
     # Only looks. Trying to take the lock here could make a real request for it fail.
     # Postgres shows the lock's 64-bit number as two halves, so we put them back together.
     with pool.connection() as conn:
-        row = conn.execute(
-            "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 "
-            "AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) "
-            "AND (classid::bigint << 32) | objid::bigint = hashtextextended(%s, 0)",
-            (run_id,),
-        ).fetchone()
-    return row is not None
+        rows = conn.execute(
+            "SELECT id FROM unnest(%s::text[]) AS id JOIN pg_locks "
+            "ON (classid::bigint << 32) | objid::bigint = hashtextextended(id, 0) "
+            "WHERE locktype = 'advisory' AND granted AND objsubid = 1 "
+            "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            (run_ids,),
+        ).fetchall()
+    return {row["id"] for row in rows}

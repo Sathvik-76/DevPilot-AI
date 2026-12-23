@@ -8,24 +8,38 @@ from app.agents.test_gen import (
     after_more, after_run, approval, report_tests, run_in_sandbox, run_more_tests, write_more_tests, write_tests,
 )
 from app.state import State
+from app.tracing import Trace, traced
+
+# One line about a step, for the timeline on the web page. Steps that are not listed show only their name.
+DETAILS = {
+    "retrieval": lambda state, update: update.get("results", [""])[0].removeprefix("retrieval: "),
+    "run_in_sandbox": lambda state, update: update.get("test_status", ""),
+    "run_more_tests": lambda state, update: {True: "reached_more", False: "nothing_new"}.get(update.get("gained"), ""),
+    "review_file": lambda work, update: work["file"]["path"],
+}
+
+builder = StateGraph(State, context_schema=Trace)
 
 
-builder = StateGraph(State)
-builder.add_node("supervisor", supervisor)
-builder.add_node("retrieval", retrieve)
-builder.add_node("review", review)
-builder.add_node("write_tests", write_tests)
-builder.add_node("run_in_sandbox", run_in_sandbox)
-builder.add_node("write_more_tests", write_more_tests)
-builder.add_node("run_more_tests", run_more_tests)
-builder.add_node("approval", approval)
-builder.add_node("report_tests", report_tests)
+def add_step(name: str, node):
+    builder.add_node(name, traced(name, node, DETAILS.get(name, lambda state, update: "")))
 
-builder.add_node("load_files", pr_review.load_files)
-builder.add_node("review_file", pr_review.review_file)
-builder.add_node("combine", pr_review.combine)
-builder.add_node("pr_approval", pr_review.pr_approval)
-builder.add_node("post_review", pr_review.post_review)
+
+add_step("supervisor", supervisor)
+add_step("retrieval", retrieve)
+add_step("review", review)
+add_step("write_tests", write_tests)
+add_step("run_in_sandbox", run_in_sandbox)
+add_step("write_more_tests", write_more_tests)
+add_step("run_more_tests", run_more_tests)
+add_step("approval", approval)
+add_step("report_tests", report_tests)
+
+add_step("load_files", pr_review.load_files)
+add_step("review_file", pr_review.review_file)
+add_step("combine", pr_review.combine)
+add_step("pr_approval", pr_review.pr_approval)
+add_step("post_review", pr_review.post_review)
 
 builder.add_conditional_edges(
     START,

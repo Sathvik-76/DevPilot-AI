@@ -8,6 +8,8 @@ from functools import cache
 import boto3
 from botocore.config import Config
 
+from app import tracing
+
 log = logging.getLogger("devpilot.llm")
 
 # How hard a model thinks before it answers. Picking agents is easy, reading code is not.
@@ -35,6 +37,7 @@ def send(job: str, request: dict) -> dict:
     response = client().converse(**request)
     used = response["usage"]
     log.info("%s: %s, %s tokens in, %s out", job, request["modelId"], used["inputTokens"], used["outputTokens"])
+    tracing.count(request["modelId"], used["inputTokens"], used["outputTokens"])
     return response
 
 

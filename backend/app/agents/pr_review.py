@@ -70,7 +70,7 @@ def read_patch(patch: str) -> tuple[set[int], set[int], dict[int, list[str]]]:
     return changed, shown, removed
 
 
-def numbered(code: str, patch: str) -> str:
+def numbered(code: str, patch: str = "") -> str:
     # The model gets the real line numbers, because it is bad at counting lines itself.
     changed, _, removed = read_patch(patch)
     lines = code.replace("\r", "").split("\n")

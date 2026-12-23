@@ -10,7 +10,7 @@ def test_embed_request(monkeypatch):
     class FakeBedrock:
         def invoke_model(self, modelId, body):
             sent.update(json.loads(body), model=modelId)
-            return {"body": io.BytesIO(b'{"embedding": [0.5, 0.5]}')}
+            return {"body": io.BytesIO(b'{"embedding": [0.5, 0.5], "inputTextTokenCount": 7}')}
 
     monkeypatch.setattr(embeddings, "client", FakeBedrock)
     assert embeddings.embed("x" * 100_000) == [0.5, 0.5]

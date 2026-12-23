@@ -1,0 +1,114 @@
+{
+  "model": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+  "cases": [
+    {
+      "case": "string_equality",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: # Code Review: TextMatcher\n\n## Real Bugs\n\n**Line 5:** The implementation uses reference equality (`==`) but the javadoc promises to check if \"both strings contain the same text\". This breaks the contract. Two different String objects with identical content will return `false` when they should return `true`.\n\n**Fix:** Replace `return a == b;` with `return Objects.equals(a, b);` or `return a != null ? a.equals(b) : b == null;`"
+    },
+    {
+      "case": "skips_last_item",
+      "said": 6,
+      "right": [
+        6
+      ],
+      "ok": true,
+      "review": "review: # Code Review: Totals\n\n## Real Bugs\n\n**Line 6:** The loop condition `i < values.length - 1` skips the last element of the array. The comment promises to \"add up all values,\" but the final element is never included in the sum.\n\nFix: Change `i < values.length - 1` to `i < values.length`\n\n## Risky Code\n\n**Line 4:** No null check on the `values` parameter. If null is passed, a `NullPointerException` will be thrown at line 6. While the comment says \"an empty array gives 0,\" it doesn't address null input.\n\nFix: Add a null check at the start of the method:\n```java\nif (values == null) {\n    return 0;\n}\n```"
+    },
+    {
+      "case": "int_overflow",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: # Code Review: Range.java\n\n## Real Bugs\n\nLine 5: Integer overflow bug. When `low` and `high` are large positive integers, `low + high` can overflow, producing incorrect or negative results. For example, `middle(Integer.MAX_VALUE - 1, Integer.MAX_VALUE)` will overflow.\n\n**Fix:** Use `low + (high - low) / 2` instead, which avoids overflow.\n\n## Risky Code\n\nLine 4: No validation that `low <= high`. The javadoc promises the method \"Works for any 0 <= low <= high\", but the code doesn't enforce this contract. If `low > high`, the result will be incorrect.\n\n**Fix:** Add a precondition check: `if (low > high) throw new IllegalArgumentException(\"low must be <= high\");`"
+    },
+    {
+      "case": "integer_division",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: **Real Bugs:**\n\nLine 5: Integer division loses precision. The expression `done / total * 100` performs integer division first (`done / total`), which truncates to 0 for any `done < total`. For example, `percent(1, 4)` returns `0.0` instead of `25.0` as promised in the comment.\n\nFix: Cast to double before division: `return (double) done / total * 100;`"
+    },
+    {
+      "case": "leap_year",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: # Code Review: Years.java\n\n## Real Bugs\n\n**Line 5:** The leap year logic is incomplete and incorrect. The Gregorian calendar rule states that a year is a leap year if:\n- It is divisible by 4, AND\n- It is NOT divisible by 100, UNLESS\n- It is also divisible by 400\n\nThe current code returns `false` for years divisible by 400 (like 2000), which should be `true`. \n\n**Fix:** Change line 5 to:\n```java\nreturn year % 400 == 0 || (year % 4 == 0 && year % 100 != 0);\n```"
+    },
+    {
+      "case": "boundary",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: # Code Review\n\n## Real Bugs\n\nLine 5: The condition uses `>` but the comment states \"50 euros or more\", which means 50 should be included. The condition should be `euros >= 50` to match the documented behavior.\n\n## Style\n\nLine 4: The parameter name `euros` is unclear about whether it represents a price threshold or an order total. Consider renaming to `orderTotal` or `orderAmount` for clarity."
+    },
+    {
+      "case": "max_of_negatives",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: # Code Review: Temperatures\n\n## Real Bugs\n\n**Line 5:** The initialization of `highest` to `0` breaks the method's contract. If all readings are negative (e.g., `[-5, -3, -10]`), the method returns `0` instead of the actual highest reading (`-3`). The comment promises \"The highest reading\" but negative values are not handled correctly.\n\n**Fix:** Initialize `highest` to `Integer.MIN_VALUE` instead of `0`:\n```java\nint highest = Integer.MIN_VALUE;\n```\n\nAlternatively, initialize from the first element:\n```java\nint highest = readings[0];\n```"
+    },
+    {
+      "case": "remove_while_looping",
+      "said": 10,
+      "right": [
+        9,
+        10
+      ],
+      "ok": true,
+      "review": "review: # Code Review: Cleaner\n\n## Real Bugs\n\n**Line 10:** Removing elements while iterating forward over a list causes elements to be skipped. When `result.remove(i)` is called, all subsequent elements shift down by one index, but the loop counter `i` still increments, causing the next element to be skipped.\n\n**Fix:** Iterate backwards instead:\n```java\nfor (int i = result.size() - 1; i >= 0; i--) {\n    if (result.get(i).isBlank()) result.remove(i);\n}\n```\n\nAlternatively, use an iterator or `removeIf()`:\n```java\nresult.removeIf(String::isBlank);\n```\n\n## Style\n\n**Line 8:** The `ArrayList` constructor already copies the input list, so the comment \"The input has no nulls and is not changed\" is accurate but could be clearer about why a copy is made. Consider if this defensive copy is necessary for the API contract."
+    },
+    {
+      "case": "missing_brackets",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: Line 5: Real bug - operator precedence error. The expression `admin || owner && !locked` evaluates as `admin || (owner && !locked)` due to `&&` having higher precedence than `||`. This means an admin can edit a locked document, contradicting the comment which states \"nobody can edit a locked document.\"\n\nFix: Change to `(admin || owner) && !locked` to ensure the locked check applies to both admins and owners."
+    },
+    {
+      "case": "discount",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: **Real Bugs:**\n\nLine 5: The calculation is wrong. The comment says \"price after taking a percentage off\" (e.g., 200.0 with 10% off gives 180.0), but the code returns `price * percent / 100`, which gives the discount amount, not the final price. For the example: 200.0 * 10 / 100 = 20.0, not 180.0. \n\nFix: Change to `return price * (100 - percent) / 100;`"
+    },
+    {
+      "case": "word_count",
+      "said": 5,
+      "right": [
+        5
+      ],
+      "ok": true,
+      "review": "review: # Code Review\n\n## Real Bugs\n\n**Line 5:** The split pattern `\" \"` only splits on single spaces, not on \"any amount of whitespace\" as the comment promises. Multiple consecutive spaces, tabs, newlines, and other whitespace characters will not be handled correctly. For example, `\"hello  world\"` (two spaces) will produce 3 elements instead of 2.\n\n**Fix:** Use `text.split(\"\\\\s+\")` to split on one or more whitespace characters. Also handle the edge case where text is blank or contains only whitespace by checking if the result is `[\"\"]`.\n\n## Risky Code\n\n**Line 4:** No null check on the `text` parameter. If `null` is passed, `NullPointerException` will be thrown. The comment states \"A blank text has 0 words\" but doesn't address null.\n\n**Fix:** Add a null check at the start: `if (text == null || text.trim().isEmpty()) return 0;`\n\n## Suggested Implementation\n\n```java\npublic static int count(String text) {\n    if (text == null || text.trim().isEmpty()) {\n        return 0;\n    }\n    return text.trim().split(\"\\\\s+\").length;\n}\n```"
+    },
+    {
+      "case": "packing",
+      "said": 16,
+      "right": [
+        16
+      ],
+      "ok": true,
+      "review": "review: # Code Review: Packing.java\n\n## Real Bugs\n\n**Line 16:** The `pack()` method calls `warehouse.reserve(sku, amount)` but ignores its return value. According to the `Warehouse` javadoc, `reserve()` returns `false` when there are too few items in stock. The `pack()` method's own javadoc promises to \"Throw IllegalStateException when there are too few,\" but this code does neither\u2014it proceeds to return a packing method regardless of whether the reservation succeeded.\n\n**Fix:** Check the return value and throw `IllegalStateException` if `reserve()` returns `false`:\n```java\nif (!warehouse.reserve(sku, amount)) {\n    throw new IllegalStateException(\"Insufficient stock for SKU: \" + sku);\n}\n```\n\n## Risky Code\n\n**Line 8:** The constructor does not null-check the `warehouse` parameter. If `null` is passed, the `NullPointerException` will occur later at line 16 during `pack()` execution rather than at construction time, making debugging harder.\n\n**Fix:** Add a null check:\n```java\nif (warehouse == null) {\n    throw new IllegalArgumentException(\"warehouse cannot be null\");\n}\nthis.warehouse = warehouse;\n```\n\n**Line 12:** The `sku` parameter is not validated. A `null` or empty string could be passed to `warehouse.reserve()`, potentially causing unexpected behavior.\n\n**Fix:** Add validation:\n```java\nif (sku == null || sku.isEmpty()) {\n    throw new IllegalArgumentException(\"sku cannot be null or empty\");\n}\n```\n\n## Style\n\n**Line 11:** The javadoc says the method \"Throws IllegalStateException when there are too few\" but currently throws `IllegalArgumentException` for invalid amounts (line 14). Consider clarifying that `IllegalArgumentException` is thrown for invalid input parameters, or update the javadoc to be more complete."
+    }
+  ]
+}

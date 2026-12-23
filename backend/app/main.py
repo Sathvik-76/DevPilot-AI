@@ -4,20 +4,23 @@ import secrets
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from threading import BoundedSemaphore
 
 import httpx
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import Depends, FastAPI, HTTPException, Security
+from fastapi import Depends, FastAPI, HTTPException, Query, Security
 from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 
-from app import code_index, github
-from app.db import is_locked, open_db, run_lock
+from app import code_index, github, history
+from app.db import locked_runs, open_db, run_lock
 from app.graph import build_graph
+from app.sandbox import class_name
+from app.tracing import Trace
 
 # Shows which model did which job, and how many tokens it used.
 logging.basicConfig()
@@ -34,6 +37,7 @@ async def lifespan(app: FastAPI):
     # Leaving the inner "with" waits for running work. If the server is killed first, those runs can be resumed.
     with open_db() as (pool, saver), ThreadPoolExecutor(MAX_RUNS) as workers:
         code_index.setup()
+        history.setup(pool)
         app.state.workers = workers
         app.state.pool = pool
         app.state.graph = build_graph(saver)
@@ -77,17 +81,66 @@ class Decision(BaseModel):
         return self
 
 
+class Usage(BaseModel):
+    seconds: float     # how long DevPilot worked, without the time a human needed
+    tokens_in: int
+    tokens_out: int
+    cost: float        # dollars, an estimate from list prices
+    cost_known: bool   # False when a model has no price in tracing.py, so the real cost is higher
+
+
+class Step(Usage):
+    name: str
+    status: str        # running, done, failed, stopped, waiting or answered
+    detail: str
+    models: list[str]
+    at: float          # when it started, in seconds of work since the run began
+
+
+class RunSummary(Usage):
+    run_id: str
+    kind: str          # code or pull_request
+    title: str
+    status: str
+    created_at: datetime
+
+
+class StepTotal(BaseModel):
+    name: str
+    times: int
+    tokens_in: int
+    tokens_out: int
+    cost: float
+    cost_known: bool
+
+
+class Totals(BaseModel):
+    runs: int
+    cost: float
+    cost_known: bool
+    by_step: list[StepTotal]  # only steps that call a model
+
+
+class RunList(BaseModel):
+    runs: list[RunSummary]    # the newest ones
+    totals: Totals            # of all runs
+
+
 class RunResponse(BaseModel):
     run_id: str
+    title: str
+    code: str                     # the submitted Java code, empty for a pull request
     status: str                   # running, waiting_for_approval, unfinished or finished
     plan: list[str]               # the agents the supervisor picked
     plan_reason: str              # why, in its own words
     agents_run: list[str]
     results: list[str]
-    tests: dict | None = None     # the newest generated tests: status, code, output, attempts, coverage
+    tests: dict | None = None     # the newest generated tests, see describe()
     pr_review: dict | None = None # the review of a pull request, as data
     approval: dict | None = None  # what the human has to decide on
     error: str | None = None      # set when a step failed
+    steps: list[Step] = []        # what ran, in order. Empty for runs from before steps were noted
+    usage: Usage
 
 
 def config(run_id: str) -> dict:
@@ -103,7 +156,8 @@ def status_of(saved) -> str:
 
 def describe(run_id: str) -> RunResponse:
     # Look at the lock first. The other way round, a run that ends in between would look unfinished.
-    running = is_locked(app.state.pool, run_id)
+    locked = locked_runs(app.state.pool, [run_id])
+    running = bool(locked)
     saved = app.state.graph.get_state(config(run_id))
     if not saved.values and not running:
         raise HTTPException(404, "No run with this id")
@@ -112,14 +166,19 @@ def describe(run_id: str) -> RunResponse:
     tests = {
         "status": saved.values.get("test_status", ""),  # of the last test run, so it can be older than the code
         "code": saved.values.get("test_code"),
+        "file_name": f"{class_name(saved.values.get('test_code', ''))}.java",
         "output": saved.values.get("test_output", ""),
+        "failed": saved.values.get("failed_tests", []),  # their names
         "attempts": saved.values.get("attempts", 0),
         "coverage": saved.values.get("coverage"),  # None until the test agent measures it
         "first_coverage": saved.values.get("first_coverage"),
         "set_aside": saved.values.get("set_aside", []),  # extra tests that failed, shown apart
     }
+    steps = history.load_steps(app.state.pool, [run_id], locked)[run_id]
     return RunResponse(
         run_id=run_id,
+        title=saved.values.get("task", ""),
+        code=saved.values.get("code", ""),
         status=status,
         plan=saved.values.get("plan", []),
         plan_reason=saved.values.get("plan_reason", ""),
@@ -129,10 +188,12 @@ def describe(run_id: str) -> RunResponse:
         pr_review=saved.values.get("review"),
         approval=saved.interrupts[0].value if status == "waiting_for_approval" else None,
         error=STEP_FAILED if failed else None,
+        usage=history.summary(steps),  # also gives every step its place in time
+        steps=steps,
     )
 
 
-def work(run_id: str, graph_input, expected: str | None, started: Future):
+def work(run_id: str, graph_input, expected: str | None, new: dict | None, started: Future):
     """Runs in its own thread. `started` tells the waiting request that the run began, or why it can't."""
     try:
         with run_lock(app.state.pool, run_id) as locked:
@@ -144,9 +205,17 @@ def work(run_id: str, graph_input, expected: str | None, started: Future):
                     raise HTTPException(404, "No run with this id")
                 if status_of(saved) != expected:
                     raise HTTPException(409, f"This run is {status_of(saved)}, not {expected}")
+            if new:
+                history.add_run(app.state.pool, run_id, **new)
+            else:
+                history.set_status(app.state.pool, run_id, "running")
             started.set_result(None)
-            # "sync" saves each step before the next one starts.
-            app.state.graph.invoke(graph_input, config(run_id), durability="sync")
+            try:
+                # "sync" saves each step before the next one starts.
+                trace = Trace(app.state.pool, run_id)
+                app.state.graph.invoke(graph_input, config(run_id), context=trace, durability="sync")
+            finally:
+                history.set_status(app.state.pool, run_id, status_of(app.state.graph.get_state(config(run_id))))
     except Exception as error:
         if not started.done():
             started.set_exception(error)
@@ -157,13 +226,13 @@ def work(run_id: str, graph_input, expected: str | None, started: Future):
         slots.release()
 
 
-def launch(run_id: str, graph_input, expected: str | None = None) -> RunResponse:
+def launch(run_id: str, graph_input, expected: str | None = None, new: dict | None = None) -> RunResponse:
     # A run takes minutes, but API Gateway gives up after 30 seconds. So we answer now and work in the background.
     if not slots.acquire(blocking=False):
         raise HTTPException(429, f"{MAX_RUNS} runs are already in progress, try again in a minute")
     started = Future()
     try:
-        app.state.workers.submit(work, run_id, graph_input, expected, started)
+        app.state.workers.submit(work, run_id, graph_input, expected, new, started)
     except RuntimeError:  # the server is shutting down
         slots.release()
         raise HTTPException(503, "The server is restarting, try again in a minute")
@@ -196,7 +265,7 @@ def start_run(request: RunRequest) -> RunResponse:
     if request.project:
         check_project(request.project)
         graph_input["project"] = request.project
-    return launch(str(uuid.uuid4()), graph_input)
+    return launch(str(uuid.uuid4()), graph_input, new={"kind": "code", "title": request.task})
 
 
 @app.post("/pull-requests", status_code=202, dependencies=KEY)
@@ -216,14 +285,20 @@ def review_pull_request(request: PullRequest) -> RunResponse:
         if status == 401:
             raise HTTPException(502, f"GitHub doesn't accept the token in {github.TOKEN}")
         raise HTTPException(502, f"GitHub could not be used (status {status}). The details are in the server log")
+    title = f"{address[0]}#{address[1]}: {pull['title']}"
     graph_input = {
-        "task": f"review pull request {address[0]}#{address[1]}", "code": "", "pull_request": pull,
+        "task": title, "code": "", "pull_request": pull,
         "plan": ["pr_review"], "plan_reason": "Pull requests always go through the same steps.",
         "done": [], "results": [],
     }
     if request.project:
         graph_input["project"] = request.project
-    return launch(str(uuid.uuid4()), graph_input)
+    return launch(str(uuid.uuid4()), graph_input, new={"kind": "pull_request", "title": title})
+
+
+@app.get("/runs", dependencies=KEY)
+def list_runs(limit: int = Query(20, ge=1, le=100)) -> RunList:
+    return RunList(runs=history.newest_runs(app.state.pool, limit), totals=history.totals(app.state.pool))
 
 
 @app.get("/runs/{run_id}", dependencies=KEY)

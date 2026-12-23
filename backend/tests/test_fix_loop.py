@@ -42,6 +42,14 @@ def test_review_findings_reach_the_test_writer(graph, monkeypatch):
     assert "uses == on strings" in prompts[1]
 
 
+def test_only_the_reviewer_gets_line_numbers(graph, monkeypatch):
+    prompts = []
+    monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: prompts.append(prompt) or "class T {}")
+    graph.invoke({"task": "review and write tests", "code": "class A {\n}", "done": [], "results": []}, CONFIG)
+    assert "   1   | class A {\n   2   | }\n" in prompts[0]
+    assert "\nclass A {\n}\n" in prompts[1]  # numbers could end up in the Java it writes
+
+
 def test_invented_package_is_removed_before_the_tests_run(graph, monkeypatch):
     ran = []
     monkeypatch.setattr(test_gen, "run_tests", lambda code, test_code, files=(): ran.append(test_code) or SandboxResult("passed", ""))

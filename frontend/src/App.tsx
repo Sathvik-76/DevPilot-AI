@@ -1,37 +1,47 @@
 import { useEffect, useState } from "react";
-import { recentRuns } from "./recentRuns";
+import { Dashboard } from "./Dashboard";
 import { RunPage } from "./RunPage";
 import { StartPage } from "./StartPage";
 
-// The address is "#/run/<id>" for a run, and anything else for the start page. The browser never sends the part
-// after "#" to the server, so a reload always loads the same page and then opens the same run.
-function runIdInAddress(): string | null {
-  return location.hash.match(/^#\/run\/(.+)$/)?.[1] ?? null;
-}
-
+// The address is "#/run/<id>" for a run, "#/new" for the forms, and anything else for the dashboard. The browser never
+// sends the part after "#" to the server, so a reload always loads the same page and then opens the same place.
 export function App() {
-  const [runId, setRunId] = useState(runIdInAddress);
+  const [address, setAddress] = useState(location.hash);
 
   useEffect(() => {
-    const update = () => setRunId(runIdInAddress());
+    const update = () => setAddress(location.hash);
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
 
+  const runId = address.match(/^#\/run\/(.+)$/)?.[1];
+  const page = runId ? "run" : address === "#/new" ? "new" : "dashboard";
   return (
     <>
-      <header>
-        <a className="brand" href="#/">DevPilot AI</a>
-        <nav aria-label="Recent runs">
-          {recentRuns().map((run) => (
-            <a key={run.id} href={`#/run/${run.id}`} aria-current={run.id === runId ? "page" : undefined}>
-              {run.label}
-            </a>
-          ))}
-        </nav>
+      <header className="border-b border-line bg-panel">
+        <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3 sm:px-6">
+          <a href="#/" className="font-semibold tracking-tight">DevPilot AI</a>
+          <nav className="flex gap-4 text-sm">
+            <NavLink href="#/" current={page === "dashboard"}>Dashboard</NavLink>
+            <NavLink href="#/new" current={page === "new"}>New run</NavLink>
+          </nav>
+        </div>
       </header>
-      {/* The key makes React start again with an empty page when another run is opened. */}
-      <main>{runId ? <RunPage key={runId} id={runId} /> : <StartPage />}</main>
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        {/* The key makes React start again with an empty page when another run is opened. */}
+        {page === "run" && <RunPage key={runId} id={runId!} />}
+        {page === "new" && <StartPage />}
+        {page === "dashboard" && <Dashboard />}
+      </main>
     </>
+  );
+}
+
+function NavLink({ href, current, children }: { href: string; current: boolean; children: string }) {
+  return (
+    <a href={href} aria-current={current ? "page" : undefined}
+      className="text-muted hover:text-ink aria-[current=page]:font-medium aria-[current=page]:text-ink">
+      {children}
+    </a>
   );
 }

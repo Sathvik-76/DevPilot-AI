@@ -6,6 +6,8 @@ from functools import cache
 import boto3
 from botocore.config import Config
 
+from app import tracing
+
 MODEL_ID = "amazon.titan-embed-text-v2:0"
 DIMENSIONS = 1024
 MAX_CHARS = 16_000  # Titan refuses more than 8,192 tokens. Code has about 3 characters per token.
@@ -20,7 +22,9 @@ def client():
 def embed(text: str) -> list[float]:
     body = {"inputText": text[:MAX_CHARS], "dimensions": DIMENSIONS, "normalize": True}
     response = client().invoke_model(modelId=MODEL_ID, body=json.dumps(body))
-    return json.loads(response["body"].read())["embedding"]
+    answer = json.loads(response["body"].read())
+    tracing.count(MODEL_ID, answer["inputTextTokenCount"], 0)
+    return answer["embedding"]
 
 
 def embed_all(texts: list[str]) -> list[list[float]]:

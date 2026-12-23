@@ -4,7 +4,7 @@ import boto3
 import pytest
 from botocore.stub import Stubber
 
-from app import llm
+from app import llm, tracing
 
 HAIKU_45 = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
 SONNET = "global.anthropic.claude-sonnet-5-6"
@@ -39,6 +39,14 @@ def test_each_job_can_have_its_own_model(bedrock, monkeypatch):
     monkeypatch.setenv("REVIEW_MODEL_ID", SONNET)
     assert llm.model_for("review") == SONNET
     assert llm.model_for("test_gen") == HAIKU_45
+
+
+def test_tokens_are_counted_for_the_step(bedrock):
+    bedrock({"text": "hi"})
+    token = tracing.calls.set([])
+    ask("review", "system", "prompt", max_tokens=50)
+    assert tracing.calls.get() == [{"model": HAIKU_45, "in": 1, "out": 1, "cost": pytest.approx(0.000006)}]
+    tracing.calls.reset(token)
 
 
 def test_haiku_45_gets_a_temperature_and_no_effort(bedrock):
