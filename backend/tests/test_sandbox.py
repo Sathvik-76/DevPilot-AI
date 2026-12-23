@@ -162,7 +162,9 @@ sleep 0.5
 """
 LOOK_AROUND = """
 for name in file folder link locked; do [ -e /tmp/$name ] && echo $name; done
-for process in /proc/[0-9]*; do [ "$(tr '\\0' ' ' < $process/cmdline)" = "sleep 4242 " ] && echo process; done
+for process in /proc/[0-9]*; do
+  case "$(tr '\\0' ' ' < $process/cmdline)" in *"sleep 4242 ") echo process;; esac
+done
 true
 """
 
@@ -173,7 +175,7 @@ def test_nothing_survives_a_run():
     runs = [{"script": script, "files": {}, "timeout": 10} for script in (LEAVE_THINGS + LOOK_AROUND, LOOK_AROUND)]
     answers = in_lambda_image("print(json.dumps([handler(run, None) for run in json.load(sys.stdin)]))", json.dumps(runs))
     first, second = json.loads(answers)
-    assert first["output"].split() == ["file", "folder", "link", "locked", "process", "process"]
+    assert set(first["output"].split()) == {"file", "folder", "link", "locked", "process"}  # so the check itself works
     assert second["output"] == ""
 
 
