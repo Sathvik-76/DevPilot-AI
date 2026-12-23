@@ -2,6 +2,7 @@
 # Creates and deletes DevPilot on AWS. Run it in AWS CloudShell, signed in as an administrator.
 #   ./devpilot.sh base          network, image store, GitHub's deploy role (about $0.10 a month)
 #   ./devpilot.sh github-token  optional, before "up": lets DevPilot post its pull request reviews (free)
+#   ./devpilot.sh langsmith-key optional, before "up": sends traces, with the submitted code, to LangSmith
 #   ./devpilot.sh up            the running app (about $0.04 an hour)
 #   ./devpilot.sh down          deletes the running app and its data
 #   ./devpilot.sh down-base     deletes the rest too
@@ -32,6 +33,7 @@ tf() { # tf <folder> <command...>
   local folder=$1; shift
   TF_DATA_DIR="$TOOLS/$folder" "$TOOLS/terraform" -chdir="$folder" "$@"
 }
+saved() { [ -n "$(aws ssm describe-parameters --parameter-filters "Key=Name,Values=/devpilot/$1" --query 'Parameters[].Name' --output text)" ]; }
 init() { tf "$1" init -input=false -reconfigure -backend-config="bucket=$bucket" -backend-config="region=$AWS_REGION" >/dev/null; }
 
 case "${1:-}" in
@@ -53,15 +55,26 @@ case "${1:-}" in
     aws ssm put-parameter --name /devpilot/github-token --type SecureString --overwrite --value "$token" >/dev/null
     echo "Saved. The next ./devpilot.sh up uses it."
     ;;
+  langsmith-key)
+    read -rsp "Paste the LangSmith API key, then press Enter: " key; echo
+    [ -n "$key" ] || { echo "That was empty. Nothing was saved."; exit 1; }
+    aws ssm put-parameter --name /devpilot/langsmith-key --type SecureString --overwrite --value "$key" >/dev/null
+    echo "Saved. The next ./devpilot.sh up uses it."
+    ;;
   up)
     for image in api sandbox; do
       aws ecr describe-images --repository-name "devpilot-$image" --image-ids imageTag=latest >/dev/null ||
         { echo "No $image image yet: run the Deploy workflow on GitHub first."; exit 1; }
     done
-    if [ -n "$(aws ssm describe-parameters --parameter-filters Key=Name,Values=/devpilot/github-token --query 'Parameters[].Name' --output text)" ]; then
+    if saved github-token; then
       export TF_VAR_github_token=true
     else
       echo "No GitHub token saved: DevPilot will review pull requests, but not post the reviews."
+    fi
+    if saved langsmith-key; then
+      export TF_VAR_langsmith_key=true
+    else
+      echo "No LangSmith key saved: no traces are sent."
     fi
     init app
     tf app apply -var "state_bucket=$bucket"
@@ -76,10 +89,12 @@ case "${1:-}" in
     init app
     if [ -n "$(tf app state list)" ]; then echo "The app still exists. Run ./devpilot.sh down first."; exit 1; fi
     init base
-    aws ssm delete-parameter --name /devpilot/github-token 2>/dev/null || true # there may be none
+    for name in github-token langsmith-key; do
+      aws ssm delete-parameter --name "/devpilot/$name" 2>/dev/null || true # there may be none
+    done
     echo "This can take 20 minutes or more: AWS is slow to release the sandbox's network connection."
     tf base destroy
     echo "Only the bucket $bucket is left. Empty and delete it in the S3 console if you're done for good."
     ;;
-  *) sed -n '2,7p' "$(basename "$0")"; exit 1 ;;
+  *) sed -n '2,8p' "$(basename "$0")"; exit 1 ;;
 esac

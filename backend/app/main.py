@@ -17,6 +17,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 
 from app import code_index, github, history
+from app.agents.retrieval import find_related
 from app.db import locked_runs, open_db, run_lock
 from app.graph import build_graph
 from app.sandbox import class_name
@@ -69,6 +70,14 @@ class PullRequest(BaseModel):
 
 class Project(BaseModel):
     files: dict[str, str] = Field(min_length=1, max_length=500)  # path -> Java code. The limit caps the cost.
+
+
+class Search(BaseModel):
+    query: str = Field(min_length=1, max_length=20_000)  # Java code, or a question in plain words
+
+
+class SearchResult(BaseModel):
+    code: str  # the best matching methods and classes, each under a comment with its path and line
 
 
 class Decision(BaseModel):
@@ -150,7 +159,8 @@ class RunResponse(BaseModel):
 
 def config(run_id: str) -> dict:
     # Reviews at most 4 files of a pull request at once, so Bedrock doesn't refuse us for too many calls.
-    return {"configurable": {"thread_id": run_id}, "max_concurrency": 4}
+    # LangSmith shows the run name, and puts the parts before and after an approval together by thread_id.
+    return {"configurable": {"thread_id": run_id}, "max_concurrency": 4, "run_name": "devpilot run"}
 
 
 def status_of(saved) -> str:
@@ -265,6 +275,17 @@ def index_project(name: str, project: Project) -> dict:
 def check_project(name: str):
     if not code_index.exists(name):
         raise HTTPException(404, "No project with this name. Index it first with PUT /projects/{name}")
+
+
+@app.post("/projects/{name}/search", dependencies=KEY)
+def search_project(name: str, search: Search) -> SearchResult:
+    check_project(name)
+    try:
+        code, _ = find_related(name, search.query)
+    except (BotoCoreError, ClientError):
+        log.exception("Searching %s failed", name)
+        raise HTTPException(502, "Nothing was searched, because the embedding model could not be reached")
+    return SearchResult(code=code)
 
 
 @app.post("/runs", status_code=202, dependencies=KEY)

@@ -39,6 +39,12 @@ variable "github_token" {
   default     = false
 }
 
+variable "langsmith_key" {
+  description = "True when /devpilot/langsmith-key exists. Without it, no traces are sent to LangSmith."
+  type        = bool
+  default     = false
+}
+
 data "terraform_remote_state" "base" {
   backend = "s3"
   config  = { bucket = var.state_bucket, key = "base.tfstate", region = var.region }
@@ -50,8 +56,11 @@ locals {
   account = data.aws_caller_identity.me.account_id
   network = data.terraform_remote_state.base.outputs.network
   images  = data.terraform_remote_state.base.outputs.images
-  # Saved by "../devpilot.sh github-token". Terraform only passes on its name and never reads the token.
-  github_token_arns = var.github_token ? ["arn:aws:ssm:${var.region}:${local.account}:parameter/devpilot/github-token"] : []
+  # Saved by "../devpilot.sh github-token" and "langsmith-key". Terraform only passes on their names and never reads them.
+  saved_secrets = { for setting, name in merge(
+    var.github_token ? { DEVPILOT_GITHUB_TOKEN = "github-token" } : {},
+    var.langsmith_key ? { LANGSMITH_API_KEY = "langsmith-key" } : {},
+  ) : setting => "arn:aws:ssm:${var.region}:${local.account}:parameter/devpilot/${name}" }
   # The models this account may use. The API's role allows these and no others.
   allowed_models = ["anthropic.claude-haiku-4-5-20251001-v1:0", "anthropic.claude-sonnet-4-6"]
 }
@@ -155,7 +164,7 @@ resource "aws_iam_role_policy_attachment" "start" {
 resource "aws_iam_role_policy" "start" {
   role = aws_iam_role.start.name
   policy = jsonencode({ Version = "2012-10-17", Statement = [{
-    Effect = "Allow", Action = "ssm:GetParameters", Resource = concat([for secret in aws_ssm_parameter.secret : secret.arn], local.github_token_arns)
+    Effect = "Allow", Action = "ssm:GetParameters", Resource = concat([for secret in aws_ssm_parameter.secret : secret.arn], values(local.saved_secrets))
   }] })
 }
 
@@ -216,7 +225,7 @@ resource "aws_ecs_task_definition" "api" {
     secrets = concat([
       { name = "PGPASSWORD", valueFrom = aws_ssm_parameter.secret["db-password"].arn }, # the Postgres driver reads this name
       { name = "API_KEY", valueFrom = aws_ssm_parameter.secret["api-key"].arn },
-    ], [for arn in local.github_token_arns : { name = "DEVPILOT_GITHUB_TOKEN", valueFrom = arn }])
+    ], [for setting, arn in local.saved_secrets : { name = setting, valueFrom = arn }])
     healthCheck = {
       command     = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
       interval    = 10

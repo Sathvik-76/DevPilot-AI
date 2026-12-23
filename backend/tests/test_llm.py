@@ -20,9 +20,8 @@ def bedrock(monkeypatch):
     monkeypatch.setenv("BEDROCK_MODEL_ID", HAIKU_45)
     for job in llm.EFFORT:
         monkeypatch.delenv(f"{job.upper()}_MODEL_ID", raising=False)
-    sent = []
-    real_send = llm.send
-    monkeypatch.setattr(llm, "send", lambda job, request: sent.append(request) or real_send(job, request))
+    sent = []  # what LangChain really gives to boto3
+    client.meta.events.register("provide-client-params.bedrock-runtime.Converse", lambda params, **_: sent.append(params))
     with Stubber(client) as stub:
         def answer(*blocks, stop="end_turn"):
             stub.add_response("converse", {
