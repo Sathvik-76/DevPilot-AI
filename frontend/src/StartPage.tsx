@@ -48,8 +48,9 @@ type FormProps = { project: string; setProject: (name: string) => void };
 function CodeForm({ project, setProject }: FormProps) {
   const [task, setTask] = useState("Review this code and write tests for it");
   const [code, setCode] = useState("");
+  const [errorLog, setErrorLog] = useState("");
   const { run, busy, error } = useAction(async () => {
-    const started = await startRun(task, code, project || undefined);
+    const started = await startRun(task, code, project || undefined, errorLog);
     openRun(started.run_id);
   });
 
@@ -69,6 +70,12 @@ function CodeForm({ project, setProject }: FormProps) {
         {!code && (
           <Button type="button" quiet onClick={() => setCode(EXAMPLE)}>Fill in an example with a bug</Button>
         )}
+        <label className={LABEL}>
+          Error message (optional)
+          <textarea className={`${FIELD} font-mono text-[0.8125rem]! leading-5`} rows={3} maxLength={20000} spellCheck={false}
+            value={errorLog} onChange={(event) => setErrorLog(event.target.value)} />
+          <small className={HINT}>Paste a stack trace here, and the debugging agent looks for its cause.</small>
+        </label>
         <ProjectField project={project} setProject={setProject} />
         <Button disabled={busy}>{busy ? "Starting…" : "Start"}</Button>
       </form>

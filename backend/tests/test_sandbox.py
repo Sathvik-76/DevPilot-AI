@@ -43,6 +43,10 @@ def test_class_name():
 
 CASES = pytest.mark.parametrize("code, body, status", [
     (GOOD, "assertEquals(3, Calc.add(1, 2));", "passed"),
+    (GOOD, """var two = org.mockito.Mockito.mock(java.util.function.IntSupplier.class);
+        org.mockito.Mockito.when(two.getAsInt()).thenReturn(2); assertEquals(3, Calc.add(1, two.getAsInt()));
+        org.mockito.Mockito.verify(two).getAsInt();""", "passed"),
+    (GOOD, "org.mockito.Mockito.verify(org.mockito.Mockito.mock(Runnable.class)).run();", "test_failure"),
     (GOOD.replace("+", "-"), "assertEquals(3, Calc.add(1, 2));", "test_failure"),
     (GOOD, "assertEquals(3, Calc.sum(1, 2));", "test_compile_error"),
     (GOOD, "System.exit(0);", "test_failure"),
@@ -85,6 +89,26 @@ SALE = "package com.shop; public class Sale { public static int price(int cents)
 def test_code_can_use_its_project(files, status):
     test = "package com.shop;\n" + junit("assertEquals(5, Sale.price(10));")
     assert run_tests(SALE, test, files).status == status
+
+
+GATEWAY = "public class Shop { private final Gate gate; public Shop(Gate gate) { this.gate = gate; } " \
+          "public boolean buy() { return gate.pay(5); } } interface Gate { boolean pay(int cents); }"
+ANNOTATIONS = """
+import org.junit.jupiter.api.*; import org.mockito.*; import static org.mockito.Mockito.*;
+@org.junit.jupiter.api.extension.ExtendWith(org.mockito.junit.jupiter.MockitoExtension.class)
+class ShopTest {
+    @Mock Gate gate; @InjectMocks Shop shop;
+    @Test void buys() { when(gate.pay(5)).thenReturn(true); Assertions.assertTrue(shop.buy()); }
+}
+"""
+
+
+@needs_docker
+def test_mocks_and_coverage_work_together():
+    # Both change classes while Java loads them. The prompt advises against annotations, but models like them.
+    result = run_tests(GATEWAY, ANNOTATIONS)
+    assert result.status == "passed", result.output
+    assert result.coverage["lines_covered"] == result.coverage["lines"] == 1
 
 
 class FakeLambda:

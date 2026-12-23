@@ -29,15 +29,18 @@ FAILED = re.compile(r"MethodSource \[className = '([\w.$]+)', methodName = '([\w
 # That folder comes first when the tests run, because JaCoCo needs the exact classes that ran.
 # JaCoCo's agent notes which code runs. Its command line tool then turns the notes into a report.
 # QUICK: Java spends less time optimizing itself. These programs run so briefly that it never pays off.
+# Mockito changes classes while they are loaded, so Java has to start it as an agent. Only when the tests use it.
 SCRIPT = f"""
-[ -f /opt/jacocoagent.jar ] || {{ echo "This sandbox image is too old. Build it again."; exit 13; }}
+[ -f /opt/mockito.jar ] || {{ echo "This sandbox image is too old. Build it again."; exit 13; }}
 QUICK=-XX:TieredStopAtLevel=1
+TOOLS=/opt/junit.jar:/opt/mockito.jar:/opt/mockito-junit.jar:/opt/bytebuddy.jar
+grep -q org.mockito $SRC/test/*.java && MOCKITO=-javaagent:/opt/mockito.jar
 fail() {{ tail -c 4000 $WORK/log; exit $1; }}
 javac -J$QUICK -sourcepath $SRC/project -d $WORK/out $SRC/main/*.java > $WORK/log 2>&1 || fail 10
 javac -J$QUICK -implicit:none -cp $WORK/out -d $WORK/measured $SRC/main/*.java > $WORK/log 2>&1 || fail 10
-javac -J$QUICK -cp $WORK/out:/opt/junit.jar -d $WORK/out $SRC/test/*.java > $WORK/log 2>&1 || fail 11
-java $QUICK -javaagent:/opt/jacocoagent.jar=destfile=$WORK/jacoco.exec \\
-  -jar /opt/junit.jar execute -cp $WORK/measured:$WORK/out --scan-classpath $WORK/out --fail-if-no-tests \\
+javac -J$QUICK -cp $WORK/out:$TOOLS -d $WORK/out $SRC/test/*.java > $WORK/log 2>&1 || fail 11
+java $QUICK -javaagent:/opt/jacocoagent.jar=destfile=$WORK/jacoco.exec $MOCKITO \\
+  -cp $TOOLS org.junit.platform.console.ConsoleLauncher execute -cp $WORK/measured:$WORK/out --scan-classpath $WORK/out --fail-if-no-tests \\
   --disable-banner --disable-ansi-colors --details=tree > $WORK/log 2>&1
 code=$?
 tail -c 4000 $WORK/log

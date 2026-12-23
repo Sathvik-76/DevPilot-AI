@@ -1,6 +1,8 @@
 from langgraph.graph import END, START, StateGraph
 
 from app.agents import pr_review
+from app.agents.debug import after_try, find_cause, report_fix, try_fix
+from app.agents.docs import write_docs
 from app.agents.retrieval import retrieve
 from app.agents.review import review
 from app.agents.supervisor import supervisor
@@ -13,6 +15,7 @@ from app.tracing import Trace, traced
 # One line about a step, for the timeline on the web page. Steps that are not listed show only their name.
 DETAILS = {
     "retrieval": lambda state, update: update.get("results", [""])[0].removeprefix("retrieval: "),
+    "try_fix": lambda state, update: update.get("debug", {}).get("status", ""),
     "run_in_sandbox": lambda state, update: update.get("test_status", ""),
     "run_more_tests": lambda state, update: {True: "reached_more", False: "nothing_new"}.get(update.get("gained"), ""),
     "review_file": lambda work, update: work["file"]["path"],
@@ -28,6 +31,10 @@ def add_step(name: str, node):
 add_step("supervisor", supervisor)
 add_step("retrieval", retrieve)
 add_step("review", review)
+add_step("find_cause", find_cause)
+add_step("try_fix", try_fix)
+add_step("report_fix", report_fix)
+add_step("write_docs", write_docs)
 add_step("write_tests", write_tests)
 add_step("run_in_sandbox", run_in_sandbox)
 add_step("write_more_tests", write_more_tests)
@@ -49,10 +56,17 @@ builder.add_conditional_edges(
 builder.add_conditional_edges(
     "supervisor",
     lambda state: state["next"],
-    {"retrieval": "retrieval", "review": "review", "test_gen": "write_tests", "finish": END},
+    {
+        "retrieval": "retrieval", "review": "review", "debug": "find_cause", "docs": "write_docs",
+        "test_gen": "write_tests", "finish": END,
+    },
 )
 builder.add_edge("retrieval", "supervisor")
 builder.add_edge("review", "supervisor")
+builder.add_edge("find_cause", "try_fix")
+builder.add_conditional_edges("try_fix", after_try, ["find_cause", "report_fix"])
+builder.add_edge("report_fix", "supervisor")
+builder.add_edge("write_docs", "supervisor")
 builder.add_edge("write_tests", "run_in_sandbox")
 builder.add_conditional_edges("run_in_sandbox", after_run, ["write_tests", "write_more_tests", "approval", "report_tests"])
 builder.add_edge("write_more_tests", "run_more_tests")

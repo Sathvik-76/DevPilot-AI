@@ -14,13 +14,17 @@ RESULTS = Path(__file__).parent / "results"
 
 
 def by_keywords(task: str) -> set[str]:
-    # The old supervisor, kept here to compare with.
+    # The old supervisor, kept here to compare with. The words for debug and docs were added later, in the same style.
     task = task.lower()
     wanted = set()
     if "review" in task or "bug" in task:
         wanted.add("review")
     if "test" in task:
         wanted.add("test_gen")
+    if "error" in task or "exception" in task or "debug" in task:
+        wanted.add("debug")
+    if "document" in task or "javadoc" in task:
+        wanted.add("docs")
     return wanted
 
 
@@ -34,7 +38,7 @@ def main():
     args = parser.parse_args()
 
     model = llm.model_for("supervisor")
-    print(f"model: {model}\n\n{'task':58} {'expected':16} {'keywords':16} model")
+    print(f"model: {model}\n\n{'task':58} {'expected':20} {'keywords':20} model")
     rows = []
     for task, expected in CASES:
         keywords, answer = by_keywords(task), pick_agents(task)
@@ -44,7 +48,7 @@ def main():
             "reason": answer["reason"],
         })
         marks = [names(found) + ("" if found == expected else " X") for found in (keywords, picked)]
-        print(f"{task:58} {names(expected):16} {marks[0]:16} {marks[1]}", flush=True)
+        print(f"{task:58} {names(expected):20} {marks[0]:20} {marks[1]}", flush=True)
         if picked != expected:
             print(f"    its reason: {answer['reason']}")
 

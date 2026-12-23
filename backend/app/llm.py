@@ -10,7 +10,8 @@ from app import bedrock, tracing
 log = logging.getLogger("devpilot.llm")
 
 # How hard a model thinks before it answers. Picking agents is easy, reading code is not.
-EFFORT = {"supervisor": "low", "review": "medium", "test_gen": "medium", "pr_review": "medium"}
+EFFORT = {"supervisor": "low", "review": "medium", "test_gen": "medium", "debug": "medium", "docs": "low",
+          "pr_review": "medium"}
 
 
 class BadReply(Exception):

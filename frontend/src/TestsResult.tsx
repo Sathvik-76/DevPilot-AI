@@ -1,5 +1,6 @@
 import type { Coverage, Tests } from "./api";
 import { CodeView } from "./CodeView";
+import { download } from "./download";
 import { Button } from "./ui";
 
 // What the sandbox can say, from backend/app/sandbox.py.
@@ -11,16 +12,6 @@ const VERDICT: Record<string, string> = {
   timeout: "The run took too long and was stopped.",
   sandbox_error: "The sandbox could not start.",
 };
-
-function download(name: string, text: string) {
-  // The browser already has the code, so it makes the file itself and asks the server for nothing.
-  const address = URL.createObjectURL(new Blob([text], { type: "text/x-java" }));
-  const link = document.createElement("a");
-  link.href = address;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(address);
-}
 
 /** JUnit ends its output with lines like "[ 3 tests failed ]". */
 function countTests(output: string, what: "successful" | "failed"): number | null {

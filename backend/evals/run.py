@@ -1,5 +1,5 @@
 # Measures how often DevPilot's tests catch a known bug. Makes real, paid Bedrock calls.
-# Usage: python -m evals.run [--no-review] [--only NAME] [--min-caught N] [--label NAME]
+# Usage: python -m evals.run [--no-review] [--only NAME] [--min-caught N] [--label NAME] [--mocks]
 import argparse
 import json
 import sys
@@ -13,6 +13,7 @@ from app.graph import build_graph
 from app.sandbox import run_tests
 from evals.cases import CASES, Case
 from evals.hard_cases import HARD_CASES
+from evals.mock_cases import MOCK_CASES
 
 RESULTS = Path(__file__).parent / "results"
 ALL_CASES = CASES + HARD_CASES
@@ -54,7 +55,8 @@ def run_case(case: Case, task: str, plan: list[str]) -> dict:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-review", action="store_true", help="write tests without review findings")
-    parser.add_argument("--only", choices=[case.name for case in ALL_CASES], help="run one case")
+    parser.add_argument("--mocks", action="store_true", help="use the cases that need stand-ins for other classes")
+    parser.add_argument("--only", choices=[case.name for case in ALL_CASES + MOCK_CASES], help="run one case")
     parser.add_argument("--min-caught", type=int, default=0, help="exit with an error below this number")
     parser.add_argument("--label", help="save to a file with this name, to compare models")
     args = parser.parse_args()
@@ -74,13 +76,15 @@ def main():
 
     task = "write tests" if args.no_review else "review this code and write tests"
     plan = ["test_gen"] if args.no_review else ["review", "test_gen"]
-    cases = [case for case in ALL_CASES if args.only in (None, case.name)]
+    chosen = ALL_CASES + MOCK_CASES if args.only else MOCK_CASES if args.mocks else ALL_CASES
+    cases = [case for case in chosen if args.only in (None, case.name)]
     # Docker can be slow to start its first container. Don't let that count against a case.
     run_tests(CASES[0].fixed, "class WarmUp {}")
     rows = []
     for case in cases:
         rows.append(run_case(case, task, plan))
-        print(f"{case.name:25} {rows[-1]['outcome']}", flush=True)
+        mocks = "  uses Mockito" if "org.mockito" in rows[-1]["test_code"] else ""
+        print(f"{case.name:25} {rows[-1]['outcome']}{mocks}", flush=True)
 
     counts = Counter(row["outcome"] for row in rows)
     print(f"\ncaught {counts['caught']} of {len(rows)}")
@@ -89,7 +93,8 @@ def main():
 
     if not args.only:
         RESULTS.mkdir(exist_ok=True)
-        file = RESULTS / f"{args.label or ('without_review' if args.no_review else 'with_review')}.json"
+        default = ("mocks_" if args.mocks else "") + ("without_review" if args.no_review else "with_review")
+        file = RESULTS / f"{args.label or default}.json"
         file.write_text(json.dumps({"counts": counts, "used": used, "cases": rows}, indent=2), encoding="utf-8")
         print(f"saved to {file}")
 

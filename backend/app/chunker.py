@@ -170,3 +170,61 @@ def qualified_path(code: str) -> str | None:
     name = text_of((public or types)[0].child_by_field_name("name"))
     names = [text_of(n) for n in walk(package) if n.type == "identifier"] if package else []
     return "/".join([*names, name]) + ".java"
+
+
+@dataclass
+class Member:
+    """Something other classes can use: a type, or a method or constructor that isn't private."""
+    kind: str         # "type", "method" or "constructor"
+    owner: str        # the class it belongs to, or its own name for a type
+    name: str
+    signature: str
+    params: list[str]
+    start: int        # where it begins, in bytes
+    documented: bool  # it already has a Javadoc comment
+
+
+def public_members(code: str) -> list[Member]:
+    source, found = code.encode(), []
+
+    def visit(node: Node, owner: str):
+        modifiers = next((c for c in node.children if c.type == "modifiers"), None)
+        words = [c for c in modifiers.children if "annotation" not in c.type] if modifiers else []
+        if any(text_of(word) == "private" for word in words):
+            return
+        name = text_of(node.child_by_field_name("name"))
+        body = node.child_by_field_name("body")
+        start = modifiers.end_byte if modifiers else node.start_byte
+        head = source[start:body.start_byte if body else node.end_byte].decode(errors="replace")
+        params = node.child_by_field_name("parameters")
+        before = node.prev_named_sibling
+        found.append(Member(
+            kind="type" if node.type in TYPES else "method" if node.type == "method_declaration" else "constructor",
+            owner=owner or name, name=name,
+            signature=" ".join([*map(text_of, words), *head.split()]).rstrip(";").strip(),
+            params=[text_of(n) for p in (params.named_children if params else [])
+                    for n in walk(p) if n.type == "identifier" and n.parent.child_by_field_name("name") == n
+                    and n.parent.type in ("formal_parameter", "variable_declarator")],
+            start=node.start_byte,
+            documented=bool(before and text_of(before).startswith("/**")),
+        ))
+        if node.type in TYPES:
+            for member in members(node):
+                if member.type in TYPES or member.type in METHODS:
+                    visit(member, name)
+
+    for node in parse(code).children:
+        if node.type in TYPES:
+            visit(node, "")
+    return found
+
+
+def add_comments(code: str, comments: dict[int, list[str]]) -> str:
+    """Puts a Javadoc comment in front of each given position. Nothing else in the code changes."""
+    source = code.encode()
+    for start in sorted(comments, reverse=True):  # from the end, so the other positions stay right
+        line = source[source.rfind(b"\n", 0, start) + 1:start]
+        indent = line[:len(line) - len(line.lstrip())].decode()
+        text = "".join(f"{indent} * {part}".rstrip() + "\n" for part in comments[start])
+        source = source[:start] + f"/**\n{text}{indent} */\n{indent}".encode() + source[start:]
+    return source.decode()
