@@ -179,40 +179,6 @@ design: no tools, no tokens, and a human before anything is posted.
 
 On AWS, DevPilot was tried by hand: a code run, a pull request review, and a redeploy while a run waited for approval.
 
-## Project structure
-
-```text
-.
-├── backend/
-│   ├── app/
-│   │   ├── agents/          supervisor, retrieval, review, test writer, pull request reviewer
-│   │   ├── main.py          API, background runs, serves the page
-│   │   ├── graph.py         the agent graph
-│   │   ├── state.py         what the agents share
-│   │   ├── llm.py           calls Claude, picks the model per job
-│   │   ├── db.py            Postgres connections, checkpoints, run locks
-│   │   ├── chunker.py       cuts Java into chunks
-│   │   ├── embeddings.py    calls Titan
-│   │   ├── code_index.py    stores and searches the chunks
-│   │   ├── index_folder.py  indexes a folder from the command line
-│   │   ├── sandbox.py       runs tests in Docker or Lambda
-│   │   ├── coverage.py      reads JaCoCo's report
-│   │   ├── github.py        reads pull requests, posts reviews
-│   │   └── untrusted.py     prompt injection defences
-│   ├── evals/               evals with real models, and their saved results
-│   ├── sandbox/             sandbox images for Docker and Lambda
-│   ├── tests/               tests with faked models
-│   └── Dockerfile           API image, with the page inside
-├── frontend/src/            React page
-├── infra/
-│   ├── base/                Terraform: network, image store, roles (stays)
-│   ├── app/                 Terraform: the running app (costs money by the hour)
-│   └── devpilot.sh          creates and deletes both
-├── .github/workflows/       CI, evals, deployment
-├── docker-compose.yml       local Postgres
-└── review-pr.sh             reviews a pull request from the command line
-```
-
 ## Run it locally
 
 You need Docker, Python 3.12, Node 24, and AWS credentials that may call Claude and Titan Text Embeddings V2 on Bedrock.
