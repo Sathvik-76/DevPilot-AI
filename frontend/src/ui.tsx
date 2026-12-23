@@ -39,11 +39,15 @@ const STATUS_LOOK: Record<Status, string> = {
   finished: "border border-line text-muted",
 };
 
-export function StatusBadge({ status }: { status: Status }) {
+// The sandbox says one of these two when tests really ran (backend/app/sandbox.py). The run itself can still finish.
+const testsNeverRan = (testStatus = "") => !["", "passed", "test_failure"].includes(testStatus);
+
+export function StatusBadge({ status, testStatus }: { status: Status; testStatus?: string }) {
+  const incomplete = status === "finished" && testsNeverRan(testStatus);
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${STATUS_LOOK[status]}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${incomplete ? "bg-risky-soft text-risky" : STATUS_LOOK[status]}`}>
       <span className={`size-1.5 rounded-full bg-current ${status === "running" ? "motion-safe:animate-pulse" : ""}`} />
-      {STATUS[status]}
+      {incomplete ? "Finished, no tests ran" : STATUS[status]}
     </span>
   );
 }

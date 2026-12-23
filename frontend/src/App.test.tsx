@@ -7,7 +7,7 @@ import { App } from "./App";
 const usage = { seconds: 0, tokens_in: 0, tokens_out: 0, cost: 0, cost_known: true };
 const step: Step = { ...usage, name: "review", status: "done", detail: "", models: [], at: 0 };
 const running: Run = {
-  run_id: "r1", title: "review", code: "class A {}", steps: [], usage, status: "running", plan: [], plan_reason: "", agents_run: [], results: [],
+  run_id: "r1", title: "review", code: "class A {}", project: null, steps: [], usage, status: "running", plan: [], plan_reason: "", agents_run: [], results: [],
   tests: null, pr_review: null, approval: null, error: null,
 };
 const waiting: Run = {
@@ -159,13 +159,14 @@ test("shows a pull request review and where it was posted", async () => {
 
 test("the dashboard shows the runs of the server and what they cost", async () => {
   const list: RunList = {
-    runs: [{ ...usage, run_id: "r1", kind: "code", title: "check my discount", status: "finished", created_at: "2026-12-23T09:00:00Z", seconds: 31, tokens_in: 4000, tokens_out: 500, cost: 0.0065 }],
+    runs: [{ ...usage, run_id: "r1", kind: "code", title: "check my discount", status: "finished", test_status: "code_error", created_at: "2026-12-23T09:00:00Z", seconds: 31, tokens_in: 4000, tokens_out: 500, cost: 0.0065 }],
     totals: { runs: 2, cost: 0.02, cost_known: true, by_step: [{ name: "write_tests", times: 2, tokens_in: 1, tokens_out: 1, cost: 0.02, cost_known: true }] },
   };
   answers = [list];
   render(<App />);
   const link = await screen.findByRole("link", { name: "check my discount" });
   expect(link.getAttribute("href")).toBe("#/run/r1");
+  screen.getByText("Finished, no tests ran");
   screen.getByText("$0.0065");
   screen.getByText("$0.0100"); // the average
   screen.getByText("Write tests");
@@ -203,4 +204,15 @@ test("downloads the tests under the name Java wants", async () => {
   click.mockRestore();
   expect(name).toBe("ATest.java");
   expect(file!.size).toBe("class ATest {}".length);
+});
+
+test("says how to give DevPilot a class that the code needs", async () => {
+  const output = "/src/main/Packing.java:5: error: cannot find symbol\n  symbol:   class Warehouse\n  location: class Packing\n"
+    + "/src/main/Packing.java:7: error: cannot find symbol\n  symbol:   class Warehouse\n";
+  answers = [{ ...waiting, status: "finished", approval: null, agents_run: ["review", "test_gen"], tests: { ...waiting.tests!, status: "code_error", output, coverage: null } }];
+  openRunPage();
+  await screen.findByText("Finished, no tests ran");
+  screen.getByText("Warehouse"); // once, not twice
+  await userEvent.click(screen.getByRole("link", { name: "index the project" }));
+  await screen.findByLabelText("Project name");
 });

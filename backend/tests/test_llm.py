@@ -16,7 +16,7 @@ ask = llm.ask  # the real one: conftest replaces it in every test
 def bedrock(monkeypatch):
     # boto3's own client without the network, so a misspelled field still fails the test.
     client = boto3.client("bedrock-runtime", region_name="us-east-1", aws_access_key_id="x", aws_secret_access_key="x")
-    monkeypatch.setattr(llm, "client", lambda: client)
+    monkeypatch.setattr(llm, "client", lambda max_tokens: client)
     monkeypatch.setenv("BEDROCK_MODEL_ID", HAIKU_45)
     for job in llm.EFFORT:
         monkeypatch.delenv(f"{job.upper()}_MODEL_ID", raising=False)

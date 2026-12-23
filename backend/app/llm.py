@@ -3,12 +3,9 @@
 import json
 import logging
 import os
-from functools import cache
+from contextlib import closing
 
-import boto3
-from botocore.config import Config
-
-from app import tracing
+from app import bedrock, tracing
 
 log = logging.getLogger("devpilot.llm")
 
@@ -25,16 +22,16 @@ def model_for(job: str) -> str:
     return os.getenv(f"{job.upper()}_MODEL_ID") or os.environ["BEDROCK_MODEL_ID"]
 
 
-@cache
-def client():
-    # A thinking model can stay silent for minutes. The default of 60 seconds would give up and pay again.
-    config = Config(read_timeout=300, retries={"mode": "standard", "max_attempts": 4})
-    # Its own session, because boto3's shared one breaks when two threads create a client at the same time.
-    return boto3.Session().client("bedrock-runtime", region_name=os.getenv("AWS_REGION", "us-east-1"), config=config)
+def client(max_tokens: int):
+    # The whole answer comes at once, so the wait depends on how long it may get. Haiku 4.5 writes about 200 tokens
+    # a second. We count with half of that, plus time to start. After that the call hangs, and is tried again.
+    # Bedrock may need 90 seconds for a schema it sees for the first time. The four attempts together leave room for that.
+    return bedrock.new_client(read_timeout=30 + max_tokens / 100, attempts=4)
 
 
 def send(job: str, request: dict) -> dict:
-    response = client().converse(**request)
+    with closing(client(request["inferenceConfig"]["maxTokens"])) as runtime:
+        response = runtime.converse(**request)
     used = response["usage"]
     log.info("%s: %s, %s tokens in, %s out", job, request["modelId"], used["inputTokens"], used["outputTokens"])
     tracing.count(request["modelId"], used["inputTokens"], used["outputTokens"])

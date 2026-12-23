@@ -128,7 +128,7 @@ function Runs({ runs }: { runs: RunSummary[] }) {
                   <a href={`#/run/${run.run_id}`} className="block truncate font-medium hover:text-accent">{run.title}</a>
                   <span className="text-xs text-muted">{run.kind === "pull_request" ? "Pull request" : "Java code"}</span>
                 </td>
-                <td className="py-2.5 pl-6"><StatusBadge status={run.status} /></td>
+                <td className="py-2.5 pl-6"><StatusBadge status={run.status} testStatus={run.test_status} /></td>
                 <td className="py-2.5 pl-6 whitespace-nowrap text-muted">{when(run.created_at)}</td>
                 <td className={number}>{duration(run.seconds)}</td>
                 <td className={number}>{tokens(run.tokens_in + run.tokens_out)}</td>

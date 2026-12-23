@@ -6,7 +6,7 @@ import { Button } from "./ui";
 const VERDICT: Record<string, string> = {
   passed: "All tests pass.",
   test_failure: "Either the code has a bug, or a test expects the wrong thing.",
-  code_error: "Your code does not compile, so no tests were run.",
+  code_error: "Your code does not compile, so no tests ran.",
   test_compile_error: "The tests do not compile.",
   timeout: "The run took too long and was stopped.",
   sandbox_error: "The sandbox could not start.",
@@ -29,10 +29,11 @@ function countTests(output: string, what: "successful" | "failed"): number | nul
 }
 
 // While the agent works, the code can be newer than the last test result, so we don't show that result then.
-export function TestsResult({ tests, working }: { tests: Tests; working: boolean }) {
+export function TestsResult({ tests, project, working }: { tests: Tests; project: string | null; working: boolean }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       {working ? <p>The agent is still working on these tests.</p> : <Verdict tests={tests} />}
+      {!working && tests.status === "code_error" && <MissingCode output={tests.output} project={project} />}
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-mono text-sm font-medium">{tests.file_name}</h3>
@@ -56,6 +57,26 @@ export function TestsResult({ tests, working }: { tests: Tests; working: boolean
         </details>
       )}
     </div>
+  );
+}
+
+/** Most code that doesn't compile here only misses another class of its project. Then we say how to give it to us. */
+function MissingCode({ output, project }: { output: string; project: string | null }) {
+  // javac writes "symbol:   class Warehouse" for a class it can't find, and "package org.x does not exist".
+  const unique = (pattern: RegExp) => [...new Set([...output.matchAll(pattern)].map((found) => found[1]))];
+  const classes = unique(/symbol:\s+class (\w+)/g);
+  const packages = unique(/package ([\w.]+) does not exist/g);
+  if (!classes.length && !packages.length) return <p>The output below shows the compiler's errors.</p>;
+  return (
+    <section className="max-w-[75ch] rounded-lg bg-risky-soft p-4">
+      <p>It uses code that DevPilot doesn't have: <strong>{[...classes, ...packages].join(", ")}</strong>.</p>
+      <p className="mt-2">
+        {project
+          ? `The indexed project "${project}" doesn't have it either. Index it again if it changed.`
+          : <>If that is part of your project, <a className="font-medium text-accent underline" href="#/new/project">index the project</a> first. Then start a new run and enter its name under "Indexed project".</>}
+        {packages.length > 0 && " Libraries such as Spring can't be used: the sandbox has only Java and JUnit."}
+      </p>
+    </section>
   );
 }
 

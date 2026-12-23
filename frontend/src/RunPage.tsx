@@ -18,7 +18,7 @@ export function RunPage({ id }: { id: string }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div>
-        <div aria-live="polite"><StatusBadge status={run.status} /></div>
+        <div aria-live="polite"><StatusBadge status={run.status} testStatus={run.tests?.status} /></div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight wrap-anywhere">{run.title}</h1>
         <p className="mt-1 max-w-[75ch] text-muted">
           {run.plan_reason || (run.status === "running" && "The supervisor is choosing the agents…")}
@@ -39,7 +39,7 @@ function resultTabs(run: Run): TabItem[] {
   const review = run.results.find((result) => result.startsWith("review: "));
   if (run.tests) {
     const working = !run.approval && !run.agents_run.includes("test_gen");
-    tabs.push({ name: "Tests", content: <TestsResult tests={run.tests} working={working} /> });
+    tabs.push({ name: "Tests", content: <TestsResult tests={run.tests} project={run.project} working={working} /> });
   }
   if (run.pr_review) tabs.push({ name: "Pull request review", content: <PullRequestResult review={run.pr_review} run={run} /> });
   if (review) tabs.push({ name: "Review", content: <ModelText text={review.slice("review: ".length)} /> });

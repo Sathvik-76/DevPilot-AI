@@ -24,8 +24,8 @@ const FIELD = "w-full rounded-md border border-line bg-panel px-3 py-2 text-base
 const HINT = "text-[0.8125rem] font-normal text-muted";
 const FORM = "mb-4 grid max-w-3xl justify-items-start gap-5";
 
-export function StartPage() {
-  const [mode, setMode] = useState("Java code");
+export function StartPage({ first }: { first: string }) {
+  const [mode, setMode] = useState(first);
   const [project, setProject] = useState(""); // kept here, so a project you just indexed is filled in everywhere
   const shared = { project, setProject };
   const forms = [

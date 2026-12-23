@@ -54,6 +54,7 @@ export type RunSummary = Usage & {
   kind: "code" | "pull_request";
   title: string;
   status: Status;
+  test_status: string; // what the sandbox said last, empty when no tests were written
   created_at: string;
 };
 
@@ -68,6 +69,7 @@ export type Run = {
   run_id: string;
   title: string;
   code: string; // empty for a pull request
+  project: string | null; // the indexed project the code belongs to
   status: Status;
   plan: string[];
   plan_reason: string;

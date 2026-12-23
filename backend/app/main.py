@@ -102,6 +102,7 @@ class RunSummary(Usage):
     kind: str          # code or pull_request
     title: str
     status: str
+    test_status: str   # what the sandbox said last, empty when no tests were written
     created_at: datetime
 
 
@@ -130,6 +131,7 @@ class RunResponse(BaseModel):
     run_id: str
     title: str
     code: str                     # the submitted Java code, empty for a pull request
+    project: str | None = None    # the indexed project it belongs to
     status: str                   # running, waiting_for_approval, unfinished or finished
     plan: list[str]               # the agents the supervisor picked
     plan_reason: str              # why, in its own words
@@ -179,6 +181,7 @@ def describe(run_id: str) -> RunResponse:
         run_id=run_id,
         title=saved.values.get("task", ""),
         code=saved.values.get("code", ""),
+        project=saved.values.get("project"),
         status=status,
         plan=saved.values.get("plan", []),
         plan_reason=saved.values.get("plan_reason", ""),

@@ -12,6 +12,9 @@ def test_embed_request(monkeypatch):
             sent.update(json.loads(body), model=modelId)
             return {"body": io.BytesIO(b'{"embedding": [0.5, 0.5], "inputTextTokenCount": 7}')}
 
+        def close(self):
+            pass
+
     monkeypatch.setattr(embeddings, "client", FakeBedrock)
     assert embeddings.embed("x" * 100_000) == [0.5, 0.5]
     assert len(sent.pop("inputText")) == embeddings.MAX_CHARS

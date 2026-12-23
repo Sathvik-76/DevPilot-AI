@@ -3,8 +3,9 @@ import { Dashboard } from "./Dashboard";
 import { RunPage } from "./RunPage";
 import { StartPage } from "./StartPage";
 
-// The address is "#/run/<id>" for a run, "#/new" for the forms, and anything else for the dashboard. The browser never
-// sends the part after "#" to the server, so a reload always loads the same page and then opens the same place.
+// The address is "#/run/<id>" for a run, "#/new" for the forms ("#/new/project" opens the last one), and anything else
+// for the dashboard. The browser never sends the part after "#" to the server, so a reload always loads the same page
+// and then opens the same place.
 export function App() {
   const [address, setAddress] = useState(location.hash);
 
@@ -15,7 +16,7 @@ export function App() {
   }, []);
 
   const runId = address.match(/^#\/run\/(.+)$/)?.[1];
-  const page = runId ? "run" : address === "#/new" ? "new" : "dashboard";
+  const page = runId ? "run" : address.startsWith("#/new") ? "new" : "dashboard";
   return (
     <>
       <header className="border-b border-line bg-panel">
@@ -30,7 +31,7 @@ export function App() {
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* The key makes React start again with an empty page when another run is opened. */}
         {page === "run" && <RunPage key={runId} id={runId!} />}
-        {page === "new" && <StartPage />}
+        {page === "new" && <StartPage key={address} first={address === "#/new/project" ? "Index a project" : "Java code"} />}
         {page === "dashboard" && <Dashboard />}
       </main>
     </>

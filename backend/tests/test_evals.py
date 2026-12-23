@@ -1,5 +1,7 @@
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -44,3 +46,11 @@ def test_too_few_caught_fails_the_run(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="FAILED"):
         run.main()
     assert f'"missed": {len(CASES + HARD_CASES)}' in (tmp_path / "with_review.json").read_text()
+
+
+def test_evals_measure_the_model_that_runs_on_aws():
+    # Otherwise a new model could go live while the evals keep testing the old one.
+    root = Path(__file__).parents[2]
+    texts = [(root / file).read_text(encoding="utf-8") for file in ("infra/app/main.tf", ".github/workflows/evals.yml")]
+    on_aws, in_evals = (dict(re.findall(r'(\w*MODEL_ID)\s*[=:]\s*"?([\w.:-]+)', text)) for text in texts)
+    assert on_aws == in_evals != {}

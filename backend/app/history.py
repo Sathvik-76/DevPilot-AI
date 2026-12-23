@@ -147,6 +147,9 @@ def newest_runs(pool: ConnectionPool, limit: int) -> list[dict]:
     steps = load_steps(pool, ids, running)
     for run in rows:
         run |= summary(steps[run["run_id"]])
+        # What the sandbox said last. A finished run can still have tests that never ran.
+        said = [step["detail"] for step in steps[run["run_id"]] if step["name"] == "run_in_sandbox"]
+        run["test_status"] = said[-1] if said else ""
         if run["run_id"] in running:
             run["status"] = "running"
         elif run["status"] == "running":  # its server died before it could write the end

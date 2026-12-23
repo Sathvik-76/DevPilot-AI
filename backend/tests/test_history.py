@@ -44,6 +44,7 @@ def test_steps_of_a_run(client):
     assert names(done)[3:] == [("approval", "answered"), ("report_tests", "done")]
     row = in_list(client, done)
     assert (row["status"], row["title"], row["kind"]) == ("finished", "review and write tests", "code")
+    assert row["test_status"] == "passed"
     assert row["cost"] == pytest.approx(0.004)
 
 
