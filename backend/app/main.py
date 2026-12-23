@@ -59,6 +59,7 @@ class RunRequest(BaseModel):
     task: str
     code: str
     project: str | None = None  # an indexed project this code belongs to
+    error_log: str = Field("", max_length=20_000)  # the error you saw, e.g. a stack trace
 
 
 class PullRequest(BaseModel):
@@ -138,6 +139,8 @@ class RunResponse(BaseModel):
     agents_run: list[str]
     results: list[str]
     tests: dict | None = None     # the newest generated tests, see describe()
+    debug: dict | None = None     # the cause of an error, a fix, and whether the fix was proven
+    docs: dict | None = None      # the documentation, and the code with Javadoc
     pr_review: dict | None = None # the review of a pull request, as data
     approval: dict | None = None  # what the human has to decide on
     error: str | None = None      # set when a step failed
@@ -188,6 +191,8 @@ def describe(run_id: str) -> RunResponse:
         agents_run=saved.values.get("done", []),
         results=saved.values.get("results", []),
         tests=tests if tests["code"] else None,
+        debug=saved.values.get("debug"),
+        docs=saved.values.get("docs"),
         pr_review=saved.values.get("review"),
         approval=saved.interrupts[0].value if status == "waiting_for_approval" else None,
         error=STEP_FAILED if failed else None,
@@ -264,7 +269,9 @@ def check_project(name: str):
 
 @app.post("/runs", status_code=202, dependencies=KEY)
 def start_run(request: RunRequest) -> RunResponse:
-    graph_input = {"task": request.task, "code": request.code, "done": [], "results": []}
+    graph_input = {
+        "task": request.task, "code": request.code, "error_log": request.error_log, "done": [], "results": [],
+    }
     if request.project:
         check_project(request.project)
         graph_input["project"] = request.project

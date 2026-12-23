@@ -15,9 +15,12 @@ MAX_ATTEMPTS = 3
 MAX_MORE_ROUNDS = 2  # extra model calls for code the tests don't reach
 
 SYSTEM_PROMPT = (
-    "You write JUnit 5 tests for Java code. Use only JUnit Jupiter and the JDK, no Mockito. "
+    "You write JUnit 5 tests for Java code. Use only JUnit Jupiter, Mockito and the JDK. "
     "Test what the code is meant to do, judging by its names and comments, "
     "even if the current code gets it wrong. "
+    "When the code needs another class that stores data or calls something outside, such as a repository or a payment "
+    "gateway, make a stand-in with mock() and verify() the calls that matter. Don't use @Mock or MockitoExtension. "
+    "Never mock the class you test, plain data classes or JDK classes. "
     "Put the tests in one class in the same package as the code. "
     "Reply with one ```java block and nothing else. "
     + RULE

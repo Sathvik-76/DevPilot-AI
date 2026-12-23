@@ -2,9 +2,11 @@
 from app import llm
 from app.state import State
 
-# In the order they run: the test writer uses what the review found.
+# In the order they run. The test writer uses what the review found, and is last because it waits for a human.
 AGENTS = {
     "review": "reads the Java code and reports bugs, risky code and style problems",
+    "debug": "finds the cause of one error or wrong result that the user describes, and proves a fix for it",
+    "docs": "writes documentation and Javadoc for the Java code",
     "test_gen": "writes JUnit tests for the Java code and runs them",
 }
 
@@ -13,8 +15,9 @@ SYSTEM_PROMPT = (
     + "".join(f"- {name}: {what}\n" for name, what in AGENTS.items())
     + "Judge by what the user wants, not by single words. "
     "Checking, judging or looking for problems is a review. "
+    "Debugging needs a problem the user already has: an exception, or a result that is wrong. "
     "Pick an agent only when the task asks for its work, and respect it when the user rules one out. "
-    "Pick no agent when the task asks for something none of them does, like changing the code. "
+    "Pick no agent when the task asks for something none of them does, like renaming, translating or adding a feature. "
     "First give your reason in one short sentence, written to the user, then the agents."
 )
 
@@ -43,8 +46,12 @@ def supervisor(state: State):
     if plan is None:  # only the first time: the plan is saved with the run, so it's never paid for twice
         picked = pick_agents(state["task"])
         plan = picked["agents"]
+        reason = picked["reason"]
+        if state.get("error_log") and "debug" not in plan:  # a fixed rule: nobody sends an error without wanting its cause
+            plan = [name for name in AGENTS if name in [*plan, "debug"]]
+            reason += " You sent an error, so the debugging agent looks for its cause."
         if plan and state.get("project"):
             plan = ["retrieval", *plan]  # a fixed rule: the other agents need what it finds
-        update = {"plan": plan, "plan_reason": picked["reason"]}
+        update = {"plan": plan, "plan_reason": reason}
     left = [agent for agent in plan if agent not in state["done"]]
     return update | {"next": left[0] if left else "finish"}

@@ -31,6 +31,22 @@ export type Tests = {
   set_aside: string[]; // extra tests that failed, so they are not part of the code
 };
 
+export type Debug = {
+  status: string; // "proven" only when a test failed on the old code and passed on the new
+  cause: string;
+  diff: string;
+  test_code: string;
+  output: string;
+  attempts: number;
+};
+
+export type Docs = {
+  name: string; // of the class
+  markdown: string;
+  code: string; // the same code with Javadoc
+  missing: string[]; // what the model left out
+};
+
 export type Usage = {
   seconds: number; // how long DevPilot worked, without the time a human needed
   tokens_in: number;
@@ -76,6 +92,8 @@ export type Run = {
   agents_run: string[];
   results: string[];
   tests: Tests | null;
+  debug: Debug | null;
+  docs: Docs | null;
   pr_review: PullRequestReview | null;
   approval: { question: string } | null;
   error: string | null;
@@ -117,8 +135,8 @@ async function problemIn(response: Response): Promise<string> {
 
 const runPath = (id: string) => `/runs/${encodeURIComponent(id)}`;
 
-export const startRun = (task: string, code: string, project?: string) =>
-  call<Run>("POST", "/runs", { task, code, project });
+export const startRun = (task: string, code: string, project?: string, error_log = "") =>
+  call<Run>("POST", "/runs", { task, code, project, error_log });
 export const reviewPullRequest = (url: string, project?: string) =>
   call<Run>("POST", "/pull-requests", { url, project });
 export const listRuns = (limit: number, signal: AbortSignal) =>

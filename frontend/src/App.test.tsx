@@ -8,7 +8,7 @@ const usage = { seconds: 0, tokens_in: 0, tokens_out: 0, cost: 0, cost_known: tr
 const step: Step = { ...usage, name: "review", status: "done", detail: "", models: [], at: 0 };
 const running: Run = {
   run_id: "r1", title: "review", code: "class A {}", project: null, steps: [], usage, status: "running", plan: [], plan_reason: "", agents_run: [], results: [],
-  tests: null, pr_review: null, approval: null, error: null,
+  tests: null, debug: null, docs: null, pr_review: null, approval: null, error: null,
 };
 const waiting: Run = {
   ...running, status: "waiting_for_approval", plan: ["review", "test_gen"], agents_run: ["review"],
@@ -106,6 +106,34 @@ test("shows failed extra tests, and coverage only when the server measured it", 
   openRunPage();
   await screen.findByText("class ATest {}");
   expect(screen.queryByText("Lines that ran")).toBeNull();
+});
+
+test("shows an unproven fix as unproven", async () => {
+  const debug = {
+    status: "fix_failed", cause: "<b>notes</b> is never created", diff: "--- your code\n+++ fixed\n@@ -1 +1 @@\n-old line\n+new line",
+    test_code: "class T {}", output: "", attempts: 3,
+  };
+  answers = [{ ...running, status: "finished", plan: ["debug"], agents_run: ["debug"], debug }];
+  openRunPage();
+  await screen.findByText("Not proven");
+  screen.getByText(/Attempt 3 of 3/);
+  screen.getByText("+new line");
+  screen.getByText("<b>notes</b> is never created"); // as text, not as HTML
+  expect(screen.queryByText("Fix proven")).toBeNull();
+});
+
+test("sends the error message, and shows the documentation", async () => {
+  const docs = { name: "A", markdown: "## A\n\nHolds things.", code: "/** */ class A {}", missing: ["void b()"] };
+  answers = [{ ...running, status: "finished", plan: ["docs"], agents_run: ["docs"], docs }];
+  answers.push(answers[0]);
+  location.hash = "#/new";
+  render(<App />);
+  await userEvent.click(screen.getByText("Fill in an example with a bug"));
+  fireEvent.change(screen.getByLabelText(/Error message/), { target: { value: "NullPointerException" } });
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  await screen.findByText("Holds things.");
+  screen.getByText(/Left out: 1/);
+  expect(requests[0].body.error_log).toBe("NullPointerException");
 });
 
 test("sending the key starts one run, not two", async () => {

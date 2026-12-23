@@ -1,8 +1,10 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm"; // adds tables, which the model likes to write
-import { decide, resume, type Run } from "./api";
+import { decide, resume, type Docs, type Run } from "./api";
 import { CodeView } from "./CodeView";
+import { DebugResult } from "./DebugResult";
+import { download } from "./download";
 import { Problem } from "./Problem";
 import { PullRequestResult } from "./PullRequestResult";
 import { TestsResult } from "./TestsResult";
@@ -41,8 +43,12 @@ function resultTabs(run: Run): TabItem[] {
     const working = !run.approval && !run.agents_run.includes("test_gen");
     tabs.push({ name: "Tests", content: <TestsResult tests={run.tests} project={run.project} working={working} /> });
   }
+  if (run.debug) {
+    tabs.push({ name: "Cause and fix", content: <DebugResult debug={run.debug} working={!run.agents_run.includes("debug")} /> });
+  }
   if (run.pr_review) tabs.push({ name: "Pull request review", content: <PullRequestResult review={run.pr_review} run={run} /> });
   if (review) tabs.push({ name: "Review", content: <ModelText text={review.slice("review: ".length)} /> });
+  if (run.docs) tabs.push({ name: "Documentation", content: <DocsResult docs={run.docs} /> });
   if (run.code) tabs.push({ name: "Your code", content: <CodeView code={run.code} coverage={run.tests?.coverage ?? null} /> });
   return tabs;
 }
@@ -56,6 +62,19 @@ function Results({ run }: { run: Run }) {
     <div>
       <Tabs tabs={tabs} open={open.name} onOpen={setChosen} />
       <div className="mt-5">{open.content}</div>
+    </div>
+  );
+}
+
+function DocsResult({ docs }: { docs: Docs }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-4">
+      {docs.missing.length > 0 && <p className="text-bug">Not everything is documented. Left out: {docs.missing.length}.</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button quiet onClick={() => download(`${docs.name}.md`, docs.markdown)}>Download as Markdown</Button>
+        <Button quiet onClick={() => download(`${docs.name}.java`, docs.code)}>Download the code with Javadoc</Button>
+      </div>
+      <ModelText text={docs.markdown} />
     </div>
   );
 }
