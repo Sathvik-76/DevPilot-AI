@@ -1,9 +1,10 @@
 #!/bin/bash
 # Creates and deletes DevPilot on AWS. Run it in AWS CloudShell, signed in as an administrator.
-#   ./devpilot.sh base       network, image store, GitHub's deploy role (about $0.10 a month)
-#   ./devpilot.sh up         the running app (about $0.04 an hour)
-#   ./devpilot.sh down       deletes the running app and its data
-#   ./devpilot.sh down-base  deletes the rest too
+#   ./devpilot.sh base          network, image store, GitHub's deploy role (about $0.10 a month)
+#   ./devpilot.sh github-token  optional, before "up": lets DevPilot post its pull request reviews (free)
+#   ./devpilot.sh up            the running app (about $0.04 an hour)
+#   ./devpilot.sh down          deletes the running app and its data
+#   ./devpilot.sh down-base     deletes the rest too
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -44,11 +45,24 @@ case "${1:-}" in
     init base
     tf base apply
     ;;
+  github-token)
+    # Typed in without being shown. AWS keeps it encrypted, and "down" leaves it for the next "up".
+    read -rsp "Paste the GitHub token, then press Enter: " token; echo
+    answer=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" https://api.github.com/rate_limit) || true
+    [ "$answer" = 200 ] || { echo "GitHub refused this token (answer $answer, ${#token} characters). Nothing was saved."; exit 1; }
+    aws ssm put-parameter --name /devpilot/github-token --type SecureString --overwrite --value "$token" >/dev/null
+    echo "Saved. The next ./devpilot.sh up uses it."
+    ;;
   up)
     for image in api sandbox; do
       aws ecr describe-images --repository-name "devpilot-$image" --image-ids imageTag=latest >/dev/null ||
         { echo "No $image image yet: run the Deploy workflow on GitHub first."; exit 1; }
     done
+    if [ -n "$(aws ssm describe-parameters --parameter-filters Key=Name,Values=/devpilot/github-token --query 'Parameters[].Name' --output text)" ]; then
+      export TF_VAR_github_token=true
+    else
+      echo "No GitHub token saved: DevPilot will review pull requests, but not post the reviews."
+    fi
     init app
     tf app apply -var "state_bucket=$bucket"
     echo "Address: $(tf app output -raw url)"
@@ -62,9 +76,10 @@ case "${1:-}" in
     init app
     if [ -n "$(tf app state list)" ]; then echo "The app still exists. Run ./devpilot.sh down first."; exit 1; fi
     init base
+    aws ssm delete-parameter --name /devpilot/github-token 2>/dev/null || true # there may be none
     echo "This can take 20 minutes or more: AWS is slow to release the sandbox's network connection."
     tf base destroy
     echo "Only the bucket $bucket is left. Empty and delete it in the S3 console if you're done for good."
     ;;
-  *) sed -n '2,6p' "$(basename "$0")"; exit 1 ;;
+  *) sed -n '2,7p' "$(basename "$0")"; exit 1 ;;
 esac

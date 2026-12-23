@@ -33,6 +33,12 @@ variable "models" {
   }
 }
 
+variable "github_token" {
+  description = "True when /devpilot/github-token exists (../devpilot.sh checks). Without it, reviews aren't posted on GitHub."
+  type        = bool
+  default     = false
+}
+
 data "terraform_remote_state" "base" {
   backend = "s3"
   config  = { bucket = var.state_bucket, key = "base.tfstate", region = var.region }
@@ -44,6 +50,8 @@ locals {
   account = data.aws_caller_identity.me.account_id
   network = data.terraform_remote_state.base.outputs.network
   images  = data.terraform_remote_state.base.outputs.images
+  # Saved by "../devpilot.sh github-token". Terraform only passes on its name and never reads the token.
+  github_token_arns = var.github_token ? ["arn:aws:ssm:${var.region}:${local.account}:parameter/devpilot/github-token"] : []
   # The models this account may use. The API's role allows these and no others.
   allowed_models = ["anthropic.claude-haiku-4-5-20251001-v1:0", "anthropic.claude-sonnet-4-6"]
 }
@@ -133,7 +141,7 @@ data "aws_iam_policy_document" "ecs_tasks" {
   }
 }
 
-# Used by ECS to start the container: pull the image, write logs, read the two secrets.
+# Used by ECS to start the container: pull the image, write logs, read the secrets.
 resource "aws_iam_role" "start" {
   name               = "devpilot-start"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks.json
@@ -147,7 +155,7 @@ resource "aws_iam_role_policy_attachment" "start" {
 resource "aws_iam_role_policy" "start" {
   role = aws_iam_role.start.name
   policy = jsonencode({ Version = "2012-10-17", Statement = [{
-    Effect = "Allow", Action = "ssm:GetParameters", Resource = [for secret in aws_ssm_parameter.secret : secret.arn]
+    Effect = "Allow", Action = "ssm:GetParameters", Resource = concat([for secret in aws_ssm_parameter.secret : secret.arn], local.github_token_arns)
   }] })
 }
 
@@ -205,10 +213,10 @@ resource "aws_ecs_task_definition" "api" {
       SANDBOX_FUNCTION = aws_lambda_function.sandbox.function_name
       DATABASE_URL     = "postgresql://devpilot@${aws_db_instance.main.endpoint}/devpilot?sslmode=require"
     }) : { name = name, value = value }]
-    secrets = [
+    secrets = concat([
       { name = "PGPASSWORD", valueFrom = aws_ssm_parameter.secret["db-password"].arn }, # the Postgres driver reads this name
       { name = "API_KEY", valueFrom = aws_ssm_parameter.secret["api-key"].arn },
-    ]
+    ], [for arn in local.github_token_arns : { name = "DEVPILOT_GITHUB_TOKEN", valueFrom = arn }])
     healthCheck = {
       command     = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
       interval    = 10
