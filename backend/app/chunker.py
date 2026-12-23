@@ -107,6 +107,12 @@ def names_in(code: str) -> Names:
     return Names(declared, types - declared, calls)
 
 
+def class_lines(code: str) -> set[int]:
+    """The lines with the word class, enum and so on. Java uses that line for code it adds to a class itself."""
+    types = [node for node in walk(parse(code)) if node.type in TYPES]
+    return {next(c for c in node.children if c.type != "modifiers").start_point[0] + 1 for node in types}
+
+
 def package_line(code: str) -> str:
     return next((text_of(n) for n in parse(code).children if n.type == "package_declaration"), "")
 
@@ -118,6 +124,28 @@ def same_package(test_code: str, code: str) -> str:
     if invented:
         return test_code.replace(invented, package, 1)
     return f"{package}\n{test_code}" if package else test_code
+
+
+def add_tests(test_code: str, more: str, name: str) -> str:
+    """Adds the tests of a second class to the first one, as a class inside it.
+    Nothing in the first class changes, and tests with the same name can't clash."""
+    old, new = parse(test_code), parse(more)
+    old_class = next((n for n in old.children if n.type == "class_declaration"), None)
+    new_class = next((n for n in new.children if n.type == "class_declaration"), None)
+    if not old_class or not new_class:
+        return test_code
+    source = test_code.encode()
+    has = {text_of(n) for n in old.children if n.type == "import_declaration"}
+    imports = [text_of(n) for n in new.children if n.type == "import_declaration" and text_of(n) not in has]
+    # Imports go after the package line, or at the very top.
+    top = max((n.end_byte for n in old.children if n.type == "package_declaration"), default=0)
+    end = old_class.child_by_field_name("body").end_byte - 1  # just before the last }
+    body = text_of(new_class.child_by_field_name("body"))
+    return "".join([
+        source[:top].decode(), "".join(f"\n{line}" for line in imports),
+        source[top:end].decode(), f"\n    @org.junit.jupiter.api.Nested\n    class {name} {body}\n",
+        source[end:].decode(),
+    ])
 
 
 def qualified_path(code: str) -> str | None:

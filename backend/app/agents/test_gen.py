@@ -5,12 +5,14 @@ from langgraph.types import Command, interrupt
 
 from app import code_index, llm
 from app.agents.retrieval import related_code
-from app.chunker import same_package
+from app.chunker import add_tests, same_package
+from app.coverage import has_gaps, list_gaps, score, summary
 from app.sandbox import run_tests
 from app.state import State
 from app.untrusted import RULE, wrap
 
 MAX_ATTEMPTS = 3
+MAX_MORE_ROUNDS = 2  # extra model calls for code the tests don't reach
 
 SYSTEM_PROMPT = (
     "You write JUnit 5 tests for Java code. Use only JUnit Jupiter and the JDK, no Mockito. "
@@ -51,17 +53,26 @@ def write_tests(state: State):
     if state.get("test_status") == "test_compile_error":
         prompt += f"\nThey did not compile:\n{wrap('errors', state['test_output'])}\nFix them."
     if state.get("feedback"):
+        if has_gaps(state.get("coverage")):  # the human sees this list too, and may ask for a line of it
+            prompt += f"\nThey miss this:\n{wrap('missed', list_gaps(state['coverage'], state['code']))}"
         prompt += f"\nA human wants this changed:\n<feedback>\n{state['feedback']}\n</feedback>\nFollow it."
     reply = llm.ask("test_gen", SYSTEM_PROMPT, prompt, max_tokens=12000)
     test_code = same_package(extract_java(reply), state["code"])
     return {"test_code": test_code, "attempts": state.get("attempts", 0) + 1}
 
 
-def run_in_sandbox(state: State):
+def run(state: State, test_code: str):
     # The code may use other classes of its project, so the compiler needs those too.
     project_files = code_index.load_files(state["project"]) if state.get("project") else []
-    result = run_tests(state["code"], state["test_code"], project_files)
-    return {"test_status": result.status, "test_output": result.output}
+    return run_tests(state["code"], test_code, project_files)
+
+
+def run_in_sandbox(state: State):
+    result = run(state, state["test_code"])
+    return {
+        "test_status": result.status, "test_output": result.output,
+        "coverage": result.coverage, "first_coverage": result.coverage, "more_rounds": 0, "more_errors": "",
+    }
 
 
 def after_run(state: State) -> str:
@@ -70,9 +81,54 @@ def after_run(state: State) -> str:
     if state["test_status"] == "test_compile_error" and state["attempts"] < MAX_ATTEMPTS:
         return "write_tests"
     # Only ask a human about tests that actually ran.
-    if state["test_status"] in ("passed", "test_failure"):
-        return "approval"
-    return "report_tests"
+    if state["test_status"] not in ("passed", "test_failure"):
+        return "report_tests"
+    # After feedback the human decides what the tests look like, so we add nothing on our own.
+    if has_gaps(state["coverage"]) and not state.get("feedback"):
+        return "write_more_tests"
+    return "approval"
+
+
+def write_more_tests(state: State):
+    prompt = (
+        f"{wrap('code', state['code'])}" + related_code(state) +
+        f"\n\n{wrap('tests', state['test_code'])}\n"
+        "These tests already exist and stay as they are. JaCoCo measured what they don't reach:\n"
+        f"{wrap('missed', list_gaps(state['coverage'], state['code']))}\n"
+        "Write a new test class with only the extra tests that reach this. "
+        "Work out which input leads to each line, and check the result the code is meant to give. "
+        "Skip what no input can reach."
+    )
+    if state.get("more_errors"):
+        prompt += (
+            f"\n\nYour last try:\n{wrap('last-tests', state['more_tests'])}\n"
+            f"It did not compile:\n{wrap('errors', state['more_errors'])}\nFix it."
+        )
+    reply = llm.ask("test_gen", SYSTEM_PROMPT, prompt, max_tokens=12000)
+    return {"more_tests": extract_java(reply), "more_rounds": state["more_rounds"] + 1}
+
+
+def run_more_tests(state: State):
+    # Plain code puts the new tests next to the old ones. The model never gets to rewrite a test that already runs,
+    # because it could "fix" one that fails for a good reason.
+    together = add_tests(state["test_code"], state["more_tests"], f"MissedCode{state['more_rounds']}")
+    result = run(state, together)
+    if score(result.coverage) > score(state["coverage"]):
+        return {
+            "test_code": together, "test_status": result.status, "test_output": result.output,
+            "coverage": result.coverage, "gained": True, "more_errors": "",
+        }
+    # Nothing new was reached, so the tests we had stay.
+    errors = result.output if result.status == "test_compile_error" else ""
+    return {"gained": False, "more_errors": errors}
+
+
+def after_more(state: State) -> str:
+    # Another round only makes sense when the last one helped, or when it just has to be repaired.
+    useful = state["gained"] or state["more_errors"]
+    if useful and has_gaps(state["coverage"]) and state["more_rounds"] < MAX_MORE_ROUNDS:
+        return "write_more_tests"
+    return "approval"
 
 
 def approval(state: State) -> Command[Literal["write_tests", "report_tests"]]:
@@ -82,15 +138,29 @@ def approval(state: State) -> Command[Literal["write_tests", "report_tests"]]:
         "test_status": state["test_status"],
         "test_code": state["test_code"],
         "test_output": state["test_output"],
+        "coverage": state.get("coverage"),
     })
     if decision["approved"]:
         return Command(goto="report_tests")
     return Command(goto="write_tests", update={"feedback": decision["feedback"], "attempts": 0})
 
 
+def coverage_text(state: State) -> str:
+    coverage = state.get("coverage")
+    if not coverage:
+        return ""
+    text = f"The tests reach {summary(coverage)}."
+    if score(coverage) > score(state["first_coverage"]):
+        text += f" The first version reached {summary(state['first_coverage'])}."
+    if has_gaps(coverage):
+        text += f" Not reached:\n{list_gaps(coverage, state['code'])}"
+    return text + "\n\n"
+
+
 def report_tests(state: State):
     text = (
         f"test_gen: {MESSAGES[state['test_status']]} (attempts: {state['attempts']})\n\n"
+        f"{coverage_text(state)}"
         f"```java\n{state['test_code']}\n```\n\n{state['test_output']}"
     )
     return {"results": [text], "done": ["test_gen"]}
