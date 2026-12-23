@@ -1,22 +1,22 @@
 import logging
 import os
-import secrets
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from threading import BoundedSemaphore
+from typing import Annotated
 
 import httpx
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import Depends, FastAPI, HTTPException, Query, Security
-from fastapi.security import APIKeyHeader
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 
-from app import code_index, github, history
+from app import auth, code_index, github, history, storage
 from app.agents.retrieval import find_related
 from app.db import locked_runs, open_db, run_lock
 from app.graph import build_graph
@@ -45,27 +45,21 @@ async def lifespan(app: FastAPI):
         yield
 
 
-def check_key(key: str | None = Security(APIKeyHeader(name="X-API-Key", auto_error=False))):
-    # Every run costs money, so the public server needs a key. Without API_KEY (your own machine) it's open.
-    expected = os.getenv("API_KEY")
-    if expected and not secrets.compare_digest((key or "").encode(), expected.encode()):
-        raise HTTPException(401, "Send your key in the X-API-Key header")
-
-
 app = FastAPI(title="DevPilot AI", lifespan=lifespan)
-KEY = [Depends(check_key)]
+ACCESS = [Depends(auth.check_access)]
+ProjectName = Annotated[str, Field(min_length=1, max_length=60)]  # it becomes part of a file name
 
 
 class RunRequest(BaseModel):
     task: str
     code: str
-    project: str | None = None  # an indexed project this code belongs to
+    project: ProjectName | None = None  # an indexed project this code belongs to
     error_log: str = Field("", max_length=20_000)  # the error you saw, e.g. a stack trace
 
 
 class PullRequest(BaseModel):
     url: str                    # https://github.com/owner/repo/pull/1
-    project: str | None = None  # an indexed project the pull request belongs to
+    project: ProjectName | None = None  # an indexed project the pull request belongs to
 
 
 class Project(BaseModel):
@@ -263,22 +257,40 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.put("/projects/{name}", dependencies=KEY)
-def index_project(name: str, project: Project) -> dict:
+@app.get("/config")
+def page_config() -> dict:
+    # Open to everyone: the web page needs it before anybody can sign in.
+    return {"sign_in": auth.sign_in_settings()}
+
+
+@app.put("/projects/{name}", dependencies=ACCESS)
+def index_project(name: ProjectName, project: Project) -> dict:
     try:
+        # The upload first: the index is made from it, and can be made from it again.
+        storage.save_project(name, project.files)
         return code_index.index_project(name, project.files)
     except (BotoCoreError, ClientError):
         log.exception("Indexing %s failed", name)
-        raise HTTPException(502, "Nothing was indexed, because the embedding model could not be reached")
+        raise HTTPException(502, "Nothing was indexed, because S3 or the embedding model could not be used")
 
 
 def check_project(name: str):
-    if not code_index.exists(name):
-        raise HTTPException(404, "No project with this name. Index it first with PUT /projects/{name}")
+    if code_index.exists(name):
+        return
+    # "devpilot.sh down" deletes the database but not the uploads, so index the project again from there.
+    try:
+        files = storage.load_project(name)
+        if files:
+            code_index.index_project(name, files)
+            return
+    except (BotoCoreError, ClientError):
+        log.exception("Indexing %s again failed", name)
+        raise HTTPException(502, "The project could not be indexed again. The details are in the server log")
+    raise HTTPException(404, "No project with this name. Index it first with PUT /projects/{name}")
 
 
-@app.post("/projects/{name}/search", dependencies=KEY)
-def search_project(name: str, search: Search) -> SearchResult:
+@app.post("/projects/{name}/search", dependencies=ACCESS)
+def search_project(name: ProjectName, search: Search) -> SearchResult:
     check_project(name)
     try:
         code, _ = find_related(name, search.query)
@@ -288,7 +300,7 @@ def search_project(name: str, search: Search) -> SearchResult:
     return SearchResult(code=code)
 
 
-@app.post("/runs", status_code=202, dependencies=KEY)
+@app.post("/runs", status_code=202, dependencies=ACCESS)
 def start_run(request: RunRequest) -> RunResponse:
     graph_input = {
         "task": request.task, "code": request.code, "error_log": request.error_log, "done": [], "results": [],
@@ -299,7 +311,7 @@ def start_run(request: RunRequest) -> RunResponse:
     return launch(str(uuid.uuid4()), graph_input, new={"kind": "code", "title": request.task})
 
 
-@app.post("/pull-requests", status_code=202, dependencies=KEY)
+@app.post("/pull-requests", status_code=202, dependencies=ACCESS)
 def review_pull_request(request: PullRequest) -> RunResponse:
     address = github.parse_url(request.url)
     if not address:
@@ -327,22 +339,31 @@ def review_pull_request(request: PullRequest) -> RunResponse:
     return launch(str(uuid.uuid4()), graph_input, new={"kind": "pull_request", "title": title})
 
 
-@app.get("/runs", dependencies=KEY)
+@app.get("/runs", dependencies=ACCESS)
 def list_runs(limit: int = Query(20, ge=1, le=100)) -> RunList:
     return RunList(runs=history.newest_runs(app.state.pool, limit), totals=history.totals(app.state.pool))
 
 
-@app.get("/runs/{run_id}", dependencies=KEY)
+@app.get("/runs/{run_id}", dependencies=ACCESS)
 def get_run(run_id: str) -> RunResponse:
     return describe(run_id)
 
 
-@app.post("/runs/{run_id}/decision", status_code=202, dependencies=KEY)
+@app.get("/runs/{run_id}/report", dependencies=ACCESS)
+def get_report(run_id: uuid.UUID) -> PlainTextResponse:
+    # Read from storage, not from the run: reports outlive the database.
+    text = storage.read(storage.report_key(str(run_id)))
+    if text is None:
+        raise HTTPException(404, "No report with this id. It's written when the run finishes")
+    return PlainTextResponse(text, media_type="text/markdown")
+
+
+@app.post("/runs/{run_id}/decision", status_code=202, dependencies=ACCESS)
 def decide(run_id: str, decision: Decision) -> RunResponse:
     return launch(run_id, Command(resume=decision.model_dump()), expected="waiting_for_approval")
 
 
-@app.post("/runs/{run_id}/resume", status_code=202, dependencies=KEY)
+@app.post("/runs/{run_id}/resume", status_code=202, dependencies=ACCESS)
 def resume(run_id: str) -> RunResponse:
     # No new input: LangGraph carries on from the last saved step.
     return launch(run_id, None, expected="unfinished")

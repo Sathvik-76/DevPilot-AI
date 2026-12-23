@@ -1,3 +1,5 @@
+import { accessToken } from "./auth";
+
 // The one place that talks to the DevPilot API. The types match the classes in backend/app/main.py.
 
 export type Finding = { path: string; line: number; severity: "bug" | "risky"; problem: string; fix: string };
@@ -115,14 +117,23 @@ const KEY = "devpilot-key";
 export const saveKey = (key: string) => sessionStorage.setItem(KEY, key);
 
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  return (await send(method, path, body, signal)).json();
+}
+
+async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  const token = await accessToken();
   const response = await fetch(path, {
     method,
     signal,
-    headers: { "Content-Type": "application/json", "X-API-Key": sessionStorage.getItem(KEY) ?? "" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": sessionStorage.getItem(KEY) ?? "",
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) throw new ApiError(response.status, await problemIn(response));
-  return response.json();
+  return response;
 }
 
 async function problemIn(response: Response): Promise<string> {
@@ -143,6 +154,7 @@ export const listRuns = (limit: number, signal: AbortSignal) =>
   call<RunList>("GET", `/runs?limit=${limit}`, undefined, signal);
 export const getRun = (id: string, signal: AbortSignal) => call<Run>("GET", runPath(id), undefined, signal);
 export const decide = (id: string, decision: Decision) => call<Run>("POST", `${runPath(id)}/decision`, decision);
+export const getReport = async (id: string) => (await send("GET", `${runPath(id)}/report`)).text();
 export const resume = (id: string) => call<Run>("POST", `${runPath(id)}/resume`);
 export const indexProject = (name: string, files: Record<string, string>) =>
   call<{ files: number; chunks: number }>("PUT", `/projects/${encodeURIComponent(name)}`, { files });

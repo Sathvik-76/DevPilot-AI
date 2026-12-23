@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dashboard } from "./Dashboard";
 import { RunPage } from "./RunPage";
+import { Account } from "./SignIn";
 import { StartPage } from "./StartPage";
 
 // The address is "#/run/<id>" for a run, "#/new" for the forms ("#/new/project" opens the last one), and anything else
@@ -26,6 +27,7 @@ export function App() {
             <NavLink href="#/" current={page === "dashboard"}>Dashboard</NavLink>
             <NavLink href="#/new" current={page === "new"}>New run</NavLink>
           </nav>
+          <Account />
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">

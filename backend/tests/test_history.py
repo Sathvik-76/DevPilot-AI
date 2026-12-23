@@ -41,7 +41,7 @@ def test_steps_of_a_run(client):
     assert in_list(client, run)["status"] == "waiting_for_approval"
 
     done = wait(client, decide(client, run, approved=True))
-    assert names(done)[3:] == [("approval", "answered"), ("report_tests", "done")]
+    assert names(done)[3:] == [("approval", "answered"), ("report_tests", "done"), ("save_report", "done")]
     row = in_list(client, done)
     assert (row["status"], row["title"], row["kind"]) == ("finished", "review and write tests", "code")
     assert row["test_status"] == "passed"
@@ -58,7 +58,7 @@ def test_failed_step_keeps_its_cost(client, monkeypatch):
         run = start(client, "review")
     assert names(run) == [("review", "failed")]
     done = wait(client, client.post(f"/runs/{run['run_id']}/resume"))
-    assert names(done) == [("review", "failed"), ("review", "done")]
+    assert names(done) == [("review", "failed"), ("review", "done"), ("save_report", "done")]
     assert done["usage"]["cost"] == pytest.approx(0.004)  # both calls were paid for
 
 

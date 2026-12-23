@@ -1,10 +1,11 @@
 #!/bin/bash
 # Creates and deletes DevPilot on AWS. Run it in AWS CloudShell, signed in as an administrator.
-#   ./devpilot.sh base          network, image store, GitHub's deploy role (about $0.10 a month)
+#   ./devpilot.sh base          network, image store, deploy role, files, accounts (about $0.10 a month)
+#   ./devpilot.sh user <email>  after "base": invites somebody to sign in (free)
 #   ./devpilot.sh github-token  optional, before "up": lets DevPilot post its pull request reviews (free)
 #   ./devpilot.sh langsmith-key optional, before "up": sends traces, with the submitted code, to LangSmith
 #   ./devpilot.sh up            the running app (about $0.04 an hour)
-#   ./devpilot.sh down          deletes the running app and its data
+#   ./devpilot.sh down          deletes the running app and its database. Uploads, reports and accounts stay.
 #   ./devpilot.sh down-base     deletes the rest too
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -47,6 +48,14 @@ case "${1:-}" in
     init base
     tf base apply
     ;;
+  user)
+    # Cognito emails a temporary password. It asks for a new one at the first sign-in.
+    init base
+    aws cognito-idp admin-create-user --user-pool-id "$(tf base output -json user_pool | jq -r .id)" \
+      --username "${2:?Usage: ./devpilot.sh user <email>}" --desired-delivery-mediums EMAIL \
+      --user-attributes "Name=email,Value=$2" Name=email_verified,Value=true >/dev/null
+    echo "Invited $2. The email comes from no-reply@verificationemail.com, so look in the spam folder too."
+    ;;
   github-token)
     # Typed in without being shown. AWS keeps it encrypted, and "down" leaves it for the next "up".
     read -rsp "Paste the GitHub token, then press Enter: " token; echo
@@ -62,6 +71,8 @@ case "${1:-}" in
     echo "Saved. The next ./devpilot.sh up uses it."
     ;;
   up)
+    init base
+    tf base output files_bucket >/dev/null 2>&1 || { echo "Run ./devpilot.sh base first: it has new parts."; exit 1; }
     for image in api sandbox; do
       aws ecr describe-images --repository-name "devpilot-$image" --image-ids imageTag=latest >/dev/null ||
         { echo "No $image image yet: run the Deploy workflow on GitHub first."; exit 1; }
@@ -79,7 +90,8 @@ case "${1:-}" in
     init app
     tf app apply -var "state_bucket=$bucket"
     echo "Address: $(tf app output -raw url)"
-    echo "Key:     $(aws ssm get-parameter --name /devpilot/api-key --with-decryption --query Parameter.Value --output text)"
+    echo "Sign in: with the account from ./devpilot.sh user <email>"
+    echo "Key for scripts: $(aws ssm get-parameter --name /devpilot/api-key --with-decryption --query Parameter.Value --output text)"
     ;;
   down)
     init app
@@ -96,5 +108,5 @@ case "${1:-}" in
     tf base destroy
     echo "Only the bucket $bucket is left. Empty and delete it in the S3 console if you're done for good."
     ;;
-  *) sed -n '2,8p' "$(basename "$0")"; exit 1 ;;
+  *) sed -n '2,9p' "$(basename "$0")"; exit 1 ;;
 esac
