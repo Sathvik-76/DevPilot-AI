@@ -5,12 +5,13 @@ import threading
 import time
 import uuid
 
+import httpx
 import psycopg
 import pytest
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 
-from app import llm
+from app import github, llm
 from app.agents import supervisor
 from app.db import DATABASE_URL, run_lock
 from app.main import MAX_RUNS, app
@@ -158,3 +159,34 @@ def test_key(client, monkeypatch):
         assert client.post("/runs/unknown/resume", headers=headers).status_code == 401
         assert client.put("/projects/x", json={"files": {"A.java": "class A {}"}}, headers=headers).status_code == 401
     assert client.get("/runs/unknown", headers={"X-API-Key": "right"}).status_code == 404
+
+
+def test_pull_request(client, monkeypatch):
+    def get_pull_request(repo, number):
+        if number in (401, 404):
+            request = httpx.Request("GET", "https://api.github.com")
+            raise httpx.HTTPStatusError("no", request=request, response=httpx.Response(number, request=request))
+        return {"repo": repo, "number": number, "title": "t", "body": "", "commit": "abc1234def", "changed_files": 1}
+
+    file = {"path": "A.java", "code": "class A {}", "patch": "@@ -0,0 +1 @@\n+class A {}"}
+    reply = {"suspicious_lines": [], "suspicious_description": False, "findings": []}
+    posted = []
+    monkeypatch.setattr(github, "get_pull_request", get_pull_request)
+    monkeypatch.setattr(github, "load_java_files", lambda pull: ([file], []))
+    monkeypatch.setattr(github, "post_review", lambda *args: posted.append(args) or "https://github.com/posted")
+    monkeypatch.setattr(llm, "ask", lambda *args, **options: reply)
+    monkeypatch.setenv(github.TOKEN, "secret")
+
+    def review(url):
+        return client.post("/pull-requests", json={"url": url})
+
+    assert review("https://evil.example/o/r/pull/1").status_code == 422
+    assert review("https://github.com/o/r/pull/404").status_code == 404
+    assert github.TOKEN in review("https://github.com/o/r/pull/401").json()["detail"]
+    run = wait(client, review("https://github.com/o/r/pull/1"))
+    assert run["status"] == "waiting_for_approval"
+    assert "0 bugs" in run["approval"]["review"]["summary"]
+    assert posted == []
+    done = wait(client, decide(client, run, approved=True))
+    assert (done["status"], done["agents_run"]) == ("finished", ["pr_review"])
+    assert posted[0][3] == run["run_id"]

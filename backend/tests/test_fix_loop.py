@@ -37,7 +37,8 @@ def test_review_findings_reach_the_test_writer(graph, monkeypatch):
     prompts = []
     monkeypatch.setattr(llm, "ask", lambda job, system_prompt, prompt, **options: prompts.append(prompt) or "uses == on strings")
     graph.invoke({"task": "review and write tests", "code": "class A {}", "done": [], "results": []}, CONFIG)
-    assert "<review>" not in prompts[0]
+    assert "untrusted-review" not in prompts[0]
+    assert "untrusted-review" in prompts[1]
     assert "uses == on strings" in prompts[1]
 
 

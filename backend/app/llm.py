@@ -11,7 +11,7 @@ from botocore.config import Config
 log = logging.getLogger("devpilot.llm")
 
 # How hard a model thinks before it answers. Picking agents is easy, reading code is not.
-EFFORT = {"supervisor": "low", "review": "medium", "test_gen": "medium"}
+EFFORT = {"supervisor": "low", "review": "medium", "test_gen": "medium", "pr_review": "medium"}
 
 
 class BadReply(Exception):
@@ -27,7 +27,8 @@ def model_for(job: str) -> str:
 def client():
     # A thinking model can stay silent for minutes. The default of 60 seconds would give up and pay again.
     config = Config(read_timeout=300, retries={"mode": "standard", "max_attempts": 4})
-    return boto3.client("bedrock-runtime", region_name=os.getenv("AWS_REGION", "us-east-1"), config=config)
+    # Its own session, because boto3's shared one breaks when two threads create a client at the same time.
+    return boto3.Session().client("bedrock-runtime", region_name=os.getenv("AWS_REGION", "us-east-1"), config=config)
 
 
 def send(job: str, request: dict) -> dict:
