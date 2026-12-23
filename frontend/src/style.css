@@ -1,76 +1,43 @@
-:root {
-  color-scheme: light dark;
-  --page: light-dark(#f6f7f5, #171a18);
-  --panel: light-dark(#ffffff, #1f2421);
-  --text: light-dark(#1d2420, #e4e9e5);
-  --muted: light-dark(#5a655e, #9aa69f);
-  --line: light-dark(#d5dbd6, #38413b);
-  --accent: light-dark(#0b6b4f, #5cc6a0);
-  --on-accent: light-dark(#ffffff, #10201a);
-  --risky: light-dark(#8a5a00, #e0b050);
-  --bug: light-dark(#b3261e, #f2877f);
-  --mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
-  font: 16px/1.5 system-ui, sans-serif;
-  background: var(--page);
-  color: var(--text);
+@import "tailwindcss";
+
+/* Our own colors. Tailwind makes classes from them: --color-panel gives bg-panel, border-panel and so on.
+   Every color has a light and a dark value, and the browser picks one from the system setting. */
+@theme {
+  --color-page: light-dark(#f4f6f5, #131715);
+  --color-panel: light-dark(#ffffff, #1b201d);
+  --color-ink: light-dark(#17201b, #e6ebe7);
+  --color-muted: light-dark(#59655e, #9ba7a0);
+  --color-line: light-dark(#dbe1dd, #303833);
+  --color-accent: light-dark(#0b6b4f, #58c39c);
+  --color-on-accent: light-dark(#ffffff, #0e1c16);
+  --color-plain: light-dark(#93a19a, #68756e); /* steps without a model */
+  --color-risky: light-dark(#8a5a00, #e3b457);
+  --color-risky-soft: light-dark(#fcf1d8, #37301c);
+  --color-bug: light-dark(#b3261e, #f58d85);
+  --color-bug-soft: light-dark(#fbe6e3, #3b2321);
+  --color-accent-soft: light-dark(#dff1ea, #1d352c);
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; }
-header, main { max-width: 60rem; margin: 0 auto; padding: 1rem; }
-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.5rem; }
-.brand { font-weight: 650; color: var(--text); text-decoration: none; }
-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; min-width: 0; font-size: 0.875rem; }
-nav a { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-nav a[aria-current] { color: var(--text); text-decoration: none; }
-a { color: var(--accent); }
-
-h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 0.5rem; }
-h1[data-status="running"], h1[data-status="waiting_for_approval"] { color: var(--accent); }
-h1[data-status="unfinished"] { color: var(--bug); }
-h2 { font-size: 1.25rem; margin: 0 0 0.5rem; }
-h3 { font-size: 1rem; margin: 1rem 0 0.25rem; }
-p { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
-small { color: var(--muted); font-size: 0.875rem; font-weight: 400; }
-section { margin-bottom: 2rem; }
-
-form { display: grid; gap: 1rem; justify-items: start; }
-label { display: grid; gap: 0.25rem; width: 100%; font-weight: 550; }
-label:has([type="radio"]) { display: flex; gap: 0.5rem; }
-input:not([type="radio"], [type="file"]), textarea {
-  width: 100%; padding: 0.5rem 0.625rem; font: inherit; font-weight: 400;
-  color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
-}
-input[type="radio"] { accent-color: var(--accent); }
-code, pre, .code { font-family: var(--mono) !important; font-size: 0.875rem !important; }
-pre {
-  max-height: 32rem; overflow: auto; margin: 0; padding: 0.75rem;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+@layer base {
+  :root { color-scheme: light dark; }
+  body { @apply bg-page text-ink; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
+  button { @apply cursor-pointer disabled:cursor-default; }
 }
 
-button {
-  padding: 0.5rem 1rem; font: inherit; font-weight: 550; cursor: pointer;
-  color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent); border-radius: 4px;
+/* The review is Markdown from the model, so there is no place to put classes on its headings and tables. */
+@layer components {
+  .markdown { @apply overflow-x-auto wrap-anywhere; }
+  .markdown > * { @apply max-w-[75ch]; }
+  .markdown > :is(pre, table) { @apply max-w-none; }
+  .markdown :is(h1, h2, h3, h4) { @apply mt-6 mb-1 font-semibold first:mt-0; }
+  .markdown :is(h1, h2) { @apply text-lg; }
+  .markdown :is(p, ul, ol, table, pre) { @apply mb-3; }
+  .markdown ul { @apply list-disc pl-5; }
+  .markdown ol { @apply list-decimal pl-5; }
+  .markdown hr { @apply my-5 border-line; }
+  .markdown :is(td, th) { @apply border-b border-line py-1 pr-4 text-left align-top; }
+  .markdown pre { @apply overflow-x-auto rounded-lg border border-line bg-panel p-3; }
+  .markdown code { @apply font-mono text-[0.8125rem]; }
 }
-button:disabled { opacity: 0.6; cursor: default; }
-button.quiet, .modes button { color: var(--accent); background: none; }
-.modes { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
-.modes button { border-color: var(--line); }
-.modes button[aria-pressed="true"] { border-color: var(--accent); background: var(--panel); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.plan { display: flex; flex-wrap: wrap; gap: 0.25rem 2.5rem; margin: 0; padding-left: 1.25rem; }
-.plan [data-state="current"] { font-weight: 650; }
-.plan [data-state="next"] { color: var(--muted); }
-
-.problem { padding: 0.75rem; color: var(--bug); border: 1px solid currentColor; border-radius: 4px; }
-.approval { padding: 1rem; background: var(--panel); border: 1px solid var(--accent); border-radius: 4px; }
-.findings { list-style: none; margin: 1rem 0; padding: 0; }
-.findings li { padding: 0.75rem 0; border-top: 1px solid var(--line); }
-.findings [data-severity="bug"] strong { color: var(--bug); }
-.findings [data-severity="risky"] strong { color: var(--risky); }
-
-.markdown { overflow-x: auto; }
-.markdown :is(h1, h2, h3, h4) { font-size: 1rem; margin: 1rem 0 0.25rem; }
-.markdown pre { margin: 0.5rem 0; }
-.markdown :is(td, th) { padding: 0.25rem 0.75rem 0.25rem 0; text-align: left; border-bottom: 1px solid var(--line); }

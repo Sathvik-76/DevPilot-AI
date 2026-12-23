@@ -2,76 +2,71 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm"; // adds tables, which the model likes to write
 import { decide, resume, type Run } from "./api";
+import { CodeView } from "./CodeView";
 import { Problem } from "./Problem";
 import { PullRequestResult } from "./PullRequestResult";
 import { TestsResult } from "./TestsResult";
+import { Timeline } from "./Timeline";
+import { Button, StatusBadge, Tabs, type TabItem } from "./ui";
 import { useAction } from "./useAction";
 import { useRun } from "./useRun";
-
-const STATUS = {
-  running: "Running",
-  waiting_for_approval: "Waiting for you",
-  unfinished: "Stopped before the end",
-  finished: "Finished",
-};
-
-const AGENTS: Record<string, string> = {
-  retrieval: "Find related code",
-  review: "Review the code",
-  test_gen: "Write and run tests",
-  pr_review: "Review the pull request",
-};
 
 export function RunPage({ id }: { id: string }) {
   const { run, setRun, error, retry } = useRun(id);
 
   if (!run) return error ? <Problem error={error} retry={retry} /> : <p>Loading the run…</p>;
   return (
-    <>
-      <h1 aria-live="polite" data-status={run.status}>{STATUS[run.status]}</h1>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <div>
+        <div aria-live="polite"><StatusBadge status={run.status} testStatus={run.tests?.status} /></div>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight wrap-anywhere">{run.title}</h1>
+        <p className="mt-1 max-w-[75ch] text-muted">
+          {run.plan_reason || (run.status === "running" && "The supervisor is choosing the agents…")}
+        </p>
+      </div>
       <Problem error={error} retry={retry} />
-      <Plan run={run} />
-      <CodeReview run={run} />
-      {run.tests && <TestsResult tests={run.tests} working={!run.approval && !run.agents_run.includes("test_gen")} />}
-      {run.pr_review && <PullRequestResult review={run.pr_review} run={run} />}
       {run.approval && <Approval run={run} onAnswer={setRun} />}
       {run.status === "unfinished" && <Resume run={run} onAnswer={setRun} />}
-    </>
+      <Timeline run={run} />
+      <Results run={run} />
+    </div>
   );
 }
 
-function Plan({ run }: { run: Run }) {
-  if (!run.plan.length) {
-    return <p>{run.status === "running" ? "The supervisor is choosing the agents…" : run.plan_reason}</p>;
+/** What each agent made. An agent that makes something new needs one more entry here. */
+function resultTabs(run: Run): TabItem[] {
+  const tabs: TabItem[] = [];
+  const review = run.results.find((result) => result.startsWith("review: "));
+  if (run.tests) {
+    const working = !run.approval && !run.agents_run.includes("test_gen");
+    tabs.push({ name: "Tests", content: <TestsResult tests={run.tests} project={run.project} working={working} /> });
   }
-  const current = run.status === "finished" ? undefined : run.plan.find((agent) => !run.agents_run.includes(agent));
+  if (run.pr_review) tabs.push({ name: "Pull request review", content: <PullRequestResult review={run.pr_review} run={run} /> });
+  if (review) tabs.push({ name: "Review", content: <ModelText text={review.slice("review: ".length)} /> });
+  if (run.code) tabs.push({ name: "Your code", content: <CodeView code={run.code} coverage={run.tests?.coverage ?? null} /> });
+  return tabs;
+}
+
+function Results({ run }: { run: Run }) {
+  const [chosen, setChosen] = useState<string | null>(null); // until the user picks one, the first tab is open
+  const tabs = resultTabs(run);
+  const open = tabs.find((tab) => tab.name === chosen) ?? tabs[0];
+  if (!open) return null;
   return (
-    <section>
-      <p>{run.plan_reason}</p>
-      <ol className="plan">
-        {run.plan.map((agent) => {
-          const state = run.agents_run.includes(agent) ? "done" : agent === current ? "current" : "next";
-          return <li key={agent} data-state={state}>{AGENTS[agent] ?? agent} <small>{state}</small></li>;
-        })}
-      </ol>
-    </section>
+    <div>
+      <Tabs tabs={tabs} open={open.name} onOpen={setChosen} />
+      <div className="mt-5">{open.content}</div>
+    </div>
   );
 }
 
-function CodeReview({ run }: { run: Run }) {
-  const text = run.results.find((result) => result.startsWith("review: "));
-  if (!text) return null;
+/** The model writes Markdown about code we don't trust. This library never puts raw HTML on the page.
+    Links and images are left out too: loading an image could send text to a stranger's server. */
+function ModelText({ text }: { text: string }) {
   return (
-    <section>
-      <h2>Review</h2>
-      {/* The model writes Markdown about code we don't trust. This library never puts raw HTML on the page.
-          Links and images are left out too: loading an image could send text to a stranger's server. */}
-      <div className="markdown">
-        <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["a", "img"]} unwrapDisallowed>
-          {text.slice("review: ".length)}
-        </Markdown>
-      </div>
-    </section>
+    <div className="markdown">
+      <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["a", "img"]} unwrapDisallowed>{text}</Markdown>
+    </div>
   );
 }
 
@@ -83,36 +78,44 @@ function Approval({ run, onAnswer }: AnswerProps) {
   const { run: send, busy, error } = useAction(async () =>
     onAnswer(await decide(run.run_id, { approved: approved === true, feedback })),
   );
-  const [yes, no, hint] = run.pr_review
-    ? ["Post on GitHub", "Don't post", "Why not? This is saved with the run."]
-    : ["Keep these tests", "Write them again", "What should change? The test agent follows this."];
+  const [yes, no, hint, where] = run.pr_review
+    ? ["Post on GitHub", "Don't post", "Why not? This is saved with the run.", "The review is below."]
+    : ["Keep these tests", "Write them again", "What should change? The test agent follows this.", "The tests and their results are below."];
+  const choice = "flex cursor-pointer items-center gap-2 text-sm font-medium";
 
   return (
-    <>
-      <form className="approval" onSubmit={(event) => { event.preventDefault(); send(); }}>
-        <h2>{run.approval!.question}</h2>
-        <label><input type="radio" name="answer" checked={approved === true} onChange={() => setApproved(true)} /> {yes}</label>
-        <label><input type="radio" name="answer" checked={approved === false} onChange={() => setApproved(false)} /> {no}</label>
+    <div className="grid gap-3">
+      <form className="grid justify-items-start gap-3 rounded-lg border border-risky bg-panel p-4 sm:p-5"
+        onSubmit={(event) => { event.preventDefault(); send(); }}>
+        <div>
+          <h2 className="font-semibold">{run.approval!.question}</h2>
+          <p className="text-sm text-muted">{where}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <label className={choice}><input type="radio" name="answer" className="accent-accent" checked={approved === true} onChange={() => setApproved(true)} /> {yes}</label>
+          <label className={choice}><input type="radio" name="answer" className="accent-accent" checked={approved === false} onChange={() => setApproved(false)} /> {no}</label>
+        </div>
         {approved === false && (
-          <label>
+          <label className="grid w-full max-w-2xl gap-1 text-sm font-medium">
             {hint}
-            <textarea required rows={3} value={feedback} onChange={(event) => setFeedback(event.target.value)} />
+            <textarea required rows={3} value={feedback} onChange={(event) => setFeedback(event.target.value)}
+              className="rounded-md border border-line bg-page px-3 py-2 font-normal" />
           </label>
         )}
-        <button disabled={busy || approved === null}>{busy ? "Sending…" : "Send answer"}</button>
+        <Button disabled={busy || approved === null}>{busy ? "Sending…" : "Send answer"}</Button>
       </form>
       <Problem error={error} retry={send} />
-    </>
+    </div>
   );
 }
 
 function Resume({ run, onAnswer }: AnswerProps) {
   const { run: send, busy, error } = useAction(async () => onAnswer(await resume(run.run_id)));
   return (
-    <section className="approval">
+    <div className="grid justify-items-start gap-3 rounded-lg border border-bug bg-panel p-4 sm:p-5">
       <p>{run.error ?? "The server stopped during this run."} Finished steps are saved and are not paid for again.</p>
-      <button disabled={busy} onClick={send}>{busy ? "Starting…" : "Resume"}</button>
+      <Button disabled={busy} onClick={send}>{busy ? "Starting…" : "Resume"}</Button>
       <Problem error={error} retry={send} />
-    </section>
+    </div>
   );
 }

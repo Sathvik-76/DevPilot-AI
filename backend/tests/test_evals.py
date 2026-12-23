@@ -1,5 +1,7 @@
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -7,6 +9,7 @@ from app import llm
 from app.sandbox import SandboxResult, run_tests
 from evals import run
 from evals.cases import CASES
+from evals.hard_cases import HARD_CASES
 from tests.test_sandbox import junit, needs_docker
 
 
@@ -18,9 +21,9 @@ def test_every_case_has_a_real_bug():
         return case.name, run_tests(case.code, proof).status, run_tests(case.fixed, proof).status
     # Docker can be slow to start its first container. Don't let that count against a case.
     run_tests(CASES[0].fixed, "class WarmUp {}")
-    with ThreadPoolExecutor(1) as pool:
-        results = list(pool.map(check, CASES))
-    assert results == [(case.name, "test_failure", "passed") for case in CASES]
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(check, CASES + HARD_CASES))
+    assert results == [(case.name, "test_failure", "passed") for case in CASES + HARD_CASES]
 
 
 @pytest.mark.parametrize("on_buggy, on_fixed, outcome", [
@@ -42,4 +45,12 @@ def test_too_few_caught_fails_the_run(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["run", "--min-caught", "1"])
     with pytest.raises(SystemExit, match="FAILED"):
         run.main()
-    assert f'"missed": {len(CASES)}' in (tmp_path / "with_review.json").read_text()
+    assert f'"missed": {len(CASES + HARD_CASES)}' in (tmp_path / "with_review.json").read_text()
+
+
+def test_evals_measure_the_model_that_runs_on_aws():
+    # Otherwise a new model could go live while the evals keep testing the old one.
+    root = Path(__file__).parents[2]
+    texts = [(root / file).read_text(encoding="utf-8") for file in ("infra/app/main.tf", ".github/workflows/evals.yml")]
+    on_aws, in_evals = (dict(re.findall(r'(\w*MODEL_ID)\s*[=:]\s*"?([\w.:-]+)', text)) for text in texts)
+    assert on_aws == in_evals != {}

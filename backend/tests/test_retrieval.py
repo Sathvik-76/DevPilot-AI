@@ -24,8 +24,7 @@ def fake_embed(text):
 @pytest.fixture(autouse=True)
 def embedded(monkeypatch):
     texts = []
-    monkeypatch.setattr(embeddings, "embed", lambda text: texts.append(text) or fake_embed(text))
-    monkeypatch.setattr(embeddings, "client", lambda: None)
+    monkeypatch.setattr(embeddings, "send", lambda runtime, text: texts.append(text) or fake_embed(text))
     code_index.setup()
     with code_index.connect() as conn:
         conn.execute("DELETE FROM code_chunks WHERE project LIKE 'test-%'")
@@ -49,10 +48,10 @@ def test_reindexing_removes_deleted_files():
 def test_failed_indexing_keeps_the_old_version(monkeypatch):
     index_project("test-a", FILES)
 
-    def refuse(text):
+    def refuse(runtime, text):
         raise RuntimeError("Bedrock refused")
 
-    monkeypatch.setattr(embeddings, "embed", refuse)
+    monkeypatch.setattr(embeddings, "send", refuse)
     with pytest.raises(RuntimeError):
         index_project("test-a", {"New.java": "class New {}"})
     assert len(code_index.load_files("test-a")) == 2

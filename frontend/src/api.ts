@@ -22,6 +22,8 @@ export type Coverage = {
 export type Tests = {
   status: string;
   code: string;
+  file_name: string;
+  failed: string[]; // names like com.shop.MoneyTest.addsTax
   output: string;
   attempts: number;
   coverage: Coverage | null;
@@ -29,9 +31,46 @@ export type Tests = {
   set_aside: string[]; // extra tests that failed, so they are not part of the code
 };
 
+export type Usage = {
+  seconds: number; // how long DevPilot worked, without the time a human needed
+  tokens_in: number;
+  tokens_out: number;
+  cost: number; // dollars, an estimate from list prices
+  cost_known: boolean; // false when the server has no price for a model, so the real cost is higher
+};
+
+export type Step = Usage & {
+  name: string;
+  status: "running" | "done" | "failed" | "stopped" | "waiting" | "answered";
+  detail: string;
+  models: string[]; // empty for a step that is plain code
+  at: number; // when it started, in seconds of work since the run began
+};
+
+export type Status = "running" | "waiting_for_approval" | "unfinished" | "finished";
+
+export type RunSummary = Usage & {
+  run_id: string;
+  kind: "code" | "pull_request";
+  title: string;
+  status: Status;
+  test_status: string; // what the sandbox said last, empty when no tests were written
+  created_at: string;
+};
+
+export type StepTotal = Omit<Usage, "seconds"> & { name: string; times: number };
+
+export type RunList = {
+  runs: RunSummary[]; // the newest ones
+  totals: { runs: number; cost: number; cost_known: boolean; by_step: StepTotal[] }; // of all runs
+};
+
 export type Run = {
   run_id: string;
-  status: "running" | "waiting_for_approval" | "unfinished" | "finished";
+  title: string;
+  code: string; // empty for a pull request
+  project: string | null; // the indexed project the code belongs to
+  status: Status;
   plan: string[];
   plan_reason: string;
   agents_run: string[];
@@ -40,6 +79,8 @@ export type Run = {
   pr_review: PullRequestReview | null;
   approval: { question: string } | null;
   error: string | null;
+  steps: Step[];
+  usage: Usage;
 };
 
 export type Decision = { approved: boolean; feedback: string };
@@ -80,6 +121,8 @@ export const startRun = (task: string, code: string, project?: string) =>
   call<Run>("POST", "/runs", { task, code, project });
 export const reviewPullRequest = (url: string, project?: string) =>
   call<Run>("POST", "/pull-requests", { url, project });
+export const listRuns = (limit: number, signal: AbortSignal) =>
+  call<RunList>("GET", `/runs?limit=${limit}`, undefined, signal);
 export const getRun = (id: string, signal: AbortSignal) => call<Run>("GET", runPath(id), undefined, signal);
 export const decide = (id: string, decision: Decision) => call<Run>("POST", `${runPath(id)}/decision`, decision);
 export const resume = (id: string) => call<Run>("POST", `${runPath(id)}/resume`);
