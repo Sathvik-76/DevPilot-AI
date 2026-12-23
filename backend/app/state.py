@@ -16,6 +16,14 @@ class State(TypedDict):
     test_status: str                            # what the sandbox said, e.g. "passed"
     test_output: str                            # compiler or JUnit output
     attempts: int                               # how many times tests were written
+    coverage: dict                              # what the tests reached, see app/coverage.py
+    first_coverage: dict                        # the same for the first version of the tests
+    more_tests: str                             # extra tests for missed lines, not accepted yet
+    more_rounds: int                            # how many times extra tests were written
+    more_errors: str                            # why the last extra tests did not compile
+    failed_tests: list[str]                     # names of the tests that fail
+    set_aside: list[str]                        # extra tests that failed, so they are not part of test_code
+    gained: bool                                # True when the last extra tests reached something new
     feedback: str                               # what the human wants changed in the tests
     # Only for pull requests:
     pull_request: dict                          # repo, number, title, body and the commit we review

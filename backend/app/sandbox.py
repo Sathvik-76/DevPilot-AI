@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 
@@ -13,20 +13,38 @@ import boto3
 from botocore.config import Config
 
 from app.chunker import qualified_path
+from app.coverage import read_report
 
 IMAGE = "devpilot-sandbox"
 TIMEOUT_SECONDS = 60
+COVERAGE_MARK = "=== coverage ==="  # what the script prints between the test output and the coverage report
+
+# How JUnit names a failed test. Only names get through, no messages.
+FAILED = re.compile(r"MethodSource \[className = '([\w.$]+)', methodName = '([\w$]+)'")
 
 # The same script runs in both places. $SRC holds the Java files, $WORK is for output. Each stage has its own exit code,
 # so we know what failed without parsing compiler output.
 # -sourcepath: javac compiles a project file only when the code really uses it.
-SCRIPT = """
-javac -sourcepath $SRC/project -d $WORK/out $SRC/main/*.java > $WORK/log 2>&1 || { tail -c 4000 $WORK/log; exit 10; }
-javac -cp $WORK/out:/opt/junit.jar -d $WORK/out $SRC/test/*.java > $WORK/log 2>&1 || { tail -c 4000 $WORK/log; exit 11; }
-java -jar /opt/junit.jar execute -cp $WORK/out --scan-classpath --fail-if-no-tests \
+# The submitted code is compiled a second time into its own folder, so the coverage report is about that file only.
+# That folder comes first when the tests run, because JaCoCo needs the exact classes that ran.
+# JaCoCo's agent notes which code runs. Its command line tool then turns the notes into a report.
+# QUICK: Java spends less time optimizing itself. These programs run so briefly that it never pays off.
+SCRIPT = f"""
+[ -f /opt/jacocoagent.jar ] || {{ echo "This sandbox image is too old. Build it again."; exit 13; }}
+QUICK=-XX:TieredStopAtLevel=1
+fail() {{ tail -c 4000 $WORK/log; exit $1; }}
+javac -J$QUICK -sourcepath $SRC/project -d $WORK/out $SRC/main/*.java > $WORK/log 2>&1 || fail 10
+javac -J$QUICK -implicit:none -cp $WORK/out -d $WORK/measured $SRC/main/*.java > $WORK/log 2>&1 || fail 10
+javac -J$QUICK -cp $WORK/out:/opt/junit.jar -d $WORK/out $SRC/test/*.java > $WORK/log 2>&1 || fail 11
+java $QUICK -javaagent:/opt/jacocoagent.jar=destfile=$WORK/jacoco.exec \\
+  -jar /opt/junit.jar execute -cp $WORK/measured:$WORK/out --scan-classpath $WORK/out --fail-if-no-tests \\
   --disable-banner --disable-ansi-colors --details=tree > $WORK/log 2>&1
 code=$?
 tail -c 4000 $WORK/log
+echo "{COVERAGE_MARK}"
+java $QUICK -jar /opt/jacococli.jar report $WORK/jacoco.exec --classfiles $WORK/measured --xml $WORK/report.xml > /dev/null 2>&1 \\
+  && grep -o '<line [^>]*>' $WORK/report.xml
+[ $code -eq 0 ] || grep -o "MethodSource .className = '[^']*', methodName = '[^']*'" $WORK/log
 [ $code -eq 0 ] && grep -q " 0 tests failed" $WORK/log || exit 12
 """
 
@@ -37,6 +55,8 @@ STATUS = {0: "passed", 10: "code_error", 11: "test_compile_error", 12: "test_fai
 class SandboxResult:
     status: str
     output: str
+    coverage: dict | None = None  # what the tests reached, see app/coverage.py. None when no tests ran.
+    failed: list[str] = field(default_factory=list)  # the tests that failed, as com.shop.MoneyTest.name
 
 
 def class_name(java: str) -> str:
@@ -59,9 +79,13 @@ def source_files(code: str, test_code: str, project_files: list[str]) -> dict[st
 def run_tests(code: str, test_code: str, project_files: list[str] = ()) -> SandboxResult:
     files = source_files(code, test_code, project_files)
     function = os.getenv("SANDBOX_FUNCTION")
-    if function:
-        return run_in_lambda(function, files)
-    return run_in_docker(files)
+    result = run_in_lambda(function, files) if function else run_in_docker(files)
+    if result.status in ("passed", "test_failure"):
+        # The last mark is ours: the tests can print one too, but only before it.
+        result.output, _, report = result.output.rpartition(COVERAGE_MARK)
+        result.coverage = read_report(report, code)
+        result.failed = sorted({".".join(names) for names in FAILED.findall(report)})
+    return result
 
 
 @cache

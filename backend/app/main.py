@@ -116,6 +116,7 @@ def describe(run_id: str) -> RunResponse:
         "attempts": saved.values.get("attempts", 0),
         "coverage": saved.values.get("coverage"),  # None until the test agent measures it
         "first_coverage": saved.values.get("first_coverage"),
+        "set_aside": saved.values.get("set_aside", []),  # extra tests that failed, shown apart
     }
     return RunResponse(
         run_id=run_id,

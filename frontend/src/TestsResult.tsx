@@ -22,6 +22,13 @@ export function TestsResult({ tests, working }: { tests: Tests; working: boolean
       {!working && tests.coverage && <CoverageResult now={tests.coverage} first={tests.first_coverage} />}
       <h3>JUnit code</h3>
       <pre>{tests.code}</pre>
+      {!working && tests.set_aside.length > 0 && (
+        <>
+          <h3>Extra tests that failed</h3>
+          <p>They are not part of the code above. Most likely they expect the wrong thing, but they may point at a bug.</p>
+          <pre>{tests.set_aside.join("\n\n")}</pre>
+        </>
+      )}
       {!working && tests.output && (
         <>
           <h3>Output of the test run</h3>

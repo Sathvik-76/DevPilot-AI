@@ -1,0 +1,107 @@
+{
+  "model": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+  "cases": [
+    {
+      "case": "ticket_price",
+      "first": {
+        "lines": 12,
+        "lines_covered": 12,
+        "branches": 20,
+        "branches_covered": 20,
+        "never_ran": [],
+        "half_tested": []
+      },
+      "final": {
+        "lines": 12,
+        "lines_covered": 12,
+        "branches": 20,
+        "branches_covered": 20,
+        "never_ran": [],
+        "half_tested": []
+      },
+      "first_status": "passed",
+      "final_status": "passed",
+      "extra_rounds": 0,
+      "test_code": "import org.junit.jupiter.api.Test;\n\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TicketPriceTest {\n\n    @Test\n    void testFreeForUnder4() {\n        assertEquals(0, TicketPrice.of(0, 1, 1));\n        assertEquals(0, TicketPrice.of(1, 4, 1));\n        assertEquals(0, TicketPrice.of(3, 7, 1));\n    }\n\n    @Test\n    void testAdultFullPrice() {\n        // Age 18-64 on non-Monday pays full 1200\n        assertEquals(1200, TicketPrice.of(18, 2, 1));\n        assertEquals(1200, TicketPrice.of(30, 3, 1));\n        assertEquals(1200, TicketPrice.of(64, 7, 1));\n    }\n\n    @Test\n    void testChildHalfPrice() {\n        // Age 4-17 pays half of 1200 = 600\n        assertEquals(600, TicketPrice.of(4, 2, 1));\n        assertEquals(600, TicketPrice.of(10, 5, 1));\n        assertEquals(600, TicketPrice.of(17, 6, 1));\n    }\n\n    @Test\n    void testSeniorHalfPrice() {\n        // Age 65+ pays half of 1200 = 600\n        assertEquals(600, TicketPrice.of(65, 2, 1));\n        assertEquals(600, TicketPrice.of(75, 4, 1));\n        assertEquals(600, TicketPrice.of(100, 7, 1));\n    }\n\n    @Test\n    void testMondayCapAt700() {\n        // On Monday (day 1), adult price capped at 700 instead of 1200\n        assertEquals(700, TicketPrice.of(30, 1, 1));\n        assertEquals(700, TicketPrice.of(50, 1, 1));\n    }\n\n    @Test\n    void testMondayChildStillHalfPrice() {\n        // On Monday, child (4-17) still pays 600 (half of 1200), not capped at 700\n        assertEquals(600, TicketPrice.of(10, 1, 1));\n        assertEquals(600, TicketPrice.of(17, 1, 1));\n    }\n\n    @Test\n    void testMondaySeniorStillHalfPrice() {\n        // On Monday, senior (65+) still pays 600 (half of 1200), not capped at 700\n        assertEquals(600, TicketPrice.of(65, 1, 1));\n        assertEquals(600, TicketPrice.of(70, 1, 1));\n    }\n\n    @Test\n    void testGroupDiscount10Percent() {\n        // Groups of 10+ get 10% off\n        // Adult: 1200 * 90 / 100 = 1080\n        assertEquals(1080, TicketPrice.of(30, 2, 10));\n        assertEquals(1080, TicketPrice.of(50, 3, 15));\n        \n        // Child: 600 * 90 / 100 = 540\n        assertEquals(540, TicketPrice.of(10, 2, 10));\n        \n        // Senior: 600 * 90 / 100 = 540\n        assertEquals(540, TicketPrice.of(65, 2, 10));\n    }\n\n    @Test\n    void testMondayGroupDiscount() {\n        // Monday adult with group: 700 * 90 / 100 = 630\n        assertEquals(630, TicketPrice.of(30, 1, 10));\n    }\n\n    @Test\n    void testGroupSizeExactly10() {\n        assertEquals(1080, TicketPrice.of(30, 2, 10));\n    }\n\n    @Test\n    void testGroupSizeJustBelow10() {\n        // No discount for group of 9\n        assertEquals(1200, TicketPrice.of(30, 2, 9));\n    }\n\n    @Test\n    void testNegativeAgeThrows() {\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(-1, 1, 1));\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(-10, 4, 5));\n    }\n\n    @Test\n    void testInvalidDayBelowRange() {\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(30, 0, 1));\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(30, -1, 1));\n    }\n\n    @Test\n    void testInvalidDayAboveRange() {\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(30, 8, 1));\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(30, 10, 1));\n    }\n\n    @Test\n    void testValidDayRange() {\n        // Days 1-7 should be valid\n        assertDoesNotThrow(() -> TicketPrice.of(30, 1, 1));\n        assertDoesNotThrow(() -> TicketPrice.of(30, 2, 1));\n        assertDoesNotThrow(() -> TicketPrice.of(30, 3, 1));\n        assertDoesNotThrow(() -> TicketPrice.of(30, 4, 1));\n        assertDoesNotThrow(() -> TicketPrice.of(30, 5, 1));\n        assertDoesNotThrow(() -> TicketPrice.of(30, 6, 1));\n        assertDoesNotThrow(() -> TicketPrice.of(30, 7, 1));\n    }\n\n    @Test\n    void testGroupSizeZeroThrows() {\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(30, 1, 0));\n    }\n\n    @Test\n    void testGroupSizeNegativeThrows() {\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(30, 1, -1));\n        assertThrows(IllegalArgumentException.class, () -> TicketPrice.of(30, 1, -10));\n    }\n\n    @Test\n    void testGroupSizeOne() {\n        // Group size 1 should be valid\n        assertEquals(1200, TicketPrice.of(30, 2, 1));\n    }\n\n    @Test\n    void testLargeGroupSize() {\n        // Large group sizes should work\n        assertEquals(1080, TicketPrice.of(30, 2, 100));\n    }\n\n    @Test\n    void testBoundaryAge3And4() {\n        assertEquals(0, TicketPrice.of(3, 2, 1));\n        assertEquals(600, TicketPrice.of(4, 2, 1));\n    }\n\n    @Test\n    void testBoundaryAge17And18() {\n        assertEquals(600, TicketPrice.of(17, 2, 1));\n        assertEquals(1200, TicketPrice.of(18, 2, 1));\n    }\n\n    @Test\n    void testBoundaryAge64And65() {\n        assertEquals(1200, TicketPrice.of(64, 2, 1));\n        assertEquals(600, TicketPrice.of(65, 2, 1));\n    }\n}\n"
+    },
+    {
+      "case": "roman_numbers",
+      "first": {
+        "lines": 18,
+        "lines_covered": 18,
+        "branches": 18,
+        "branches_covered": 18,
+        "never_ran": [],
+        "half_tested": []
+      },
+      "final": {
+        "lines": 18,
+        "lines_covered": 18,
+        "branches": 18,
+        "branches_covered": 18,
+        "never_ran": [],
+        "half_tested": []
+      },
+      "first_status": "passed",
+      "final_status": "passed",
+      "extra_rounds": 0,
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\n\nimport static org.junit.jupiter.api.Assertions.*;\n\n@DisplayName(\"Roman numeral parser tests\")\nclass RomanTest {\n\n    @Test\n    @DisplayName(\"should parse single character numerals\")\n    void testSingleCharacters() {\n        assertEquals(1, Roman.parse(\"I\"));\n        assertEquals(5, Roman.parse(\"V\"));\n        assertEquals(10, Roman.parse(\"X\"));\n        assertEquals(50, Roman.parse(\"L\"));\n        assertEquals(100, Roman.parse(\"C\"));\n        assertEquals(500, Roman.parse(\"D\"));\n        assertEquals(1000, Roman.parse(\"M\"));\n    }\n\n    @Test\n    @DisplayName(\"should parse additive numerals\")\n    void testAdditiveNumerals() {\n        assertEquals(2, Roman.parse(\"II\"));\n        assertEquals(3, Roman.parse(\"III\"));\n        assertEquals(6, Roman.parse(\"VI\"));\n        assertEquals(7, Roman.parse(\"VII\"));\n        assertEquals(8, Roman.parse(\"VIII\"));\n        assertEquals(12, Roman.parse(\"XII\"));\n        assertEquals(27, Roman.parse(\"XXVII\"));\n        assertEquals(58, Roman.parse(\"LVIII\"));\n    }\n\n    @Test\n    @DisplayName(\"should parse subtractive numerals\")\n    void testSubtractiveNumerals() {\n        assertEquals(4, Roman.parse(\"IV\"));\n        assertEquals(9, Roman.parse(\"IX\"));\n        assertEquals(40, Roman.parse(\"XL\"));\n        assertEquals(90, Roman.parse(\"XC\"));\n        assertEquals(400, Roman.parse(\"CD\"));\n        assertEquals(900, Roman.parse(\"CM\"));\n    }\n\n    @Test\n    @DisplayName(\"should parse complex numerals with subtractive notation\")\n    void testComplexNumerals() {\n        assertEquals(14, Roman.parse(\"XIV\"));\n        assertEquals(44, Roman.parse(\"XLIV\"));\n        assertEquals(49, Roman.parse(\"XLIX\"));\n        assertEquals(99, Roman.parse(\"XCIX\"));\n        assertEquals(444, Roman.parse(\"CDXLIV\"));\n        assertEquals(1994, Roman.parse(\"MCMXCIV\"));\n        assertEquals(3999, Roman.parse(\"MMMCMXCIX\"));\n    }\n\n    @Test\n    @DisplayName(\"should throw IllegalArgumentException for null input\")\n    void testNullInput() {\n        assertThrows(IllegalArgumentException.class, () -> Roman.parse(null));\n    }\n\n    @Test\n    @DisplayName(\"should throw IllegalArgumentException for empty string\")\n    void testEmptyString() {\n        assertThrows(IllegalArgumentException.class, () -> Roman.parse(\"\"));\n    }\n\n    @Test\n    @DisplayName(\"should throw IllegalArgumentException for unknown characters\")\n    void testUnknownCharacters() {\n        assertThrows(IllegalArgumentException.class, () -> Roman.parse(\"A\"));\n        assertThrows(IllegalArgumentException.class, () -> Roman.parse(\"IXA\"));\n        assertThrows(IllegalArgumentException.class, () -> Roman.parse(\"5\"));\n        assertThrows(IllegalArgumentException.class, () -> Roman.parse(\"i\"));\n        assertThrows(IllegalArgumentException.class, () -> Roman.parse(\"XYZ\"));\n    }\n\n    @Test\n    @DisplayName(\"should parse large numerals\")\n    void testLargeNumerals() {\n        assertEquals(1000, Roman.parse(\"M\"));\n        assertEquals(2000, Roman.parse(\"MM\"));\n        assertEquals(3000, Roman.parse(\"MMM\"));\n        assertEquals(3888, Roman.parse(\"MMMDCCCLXXXVIII\"));\n    }\n}\n"
+    },
+    {
+      "case": "door_lock",
+      "first": {
+        "lines": 30,
+        "lines_covered": 30,
+        "branches": 14,
+        "branches_covered": 14,
+        "never_ran": [],
+        "half_tested": []
+      },
+      "final": {
+        "lines": 30,
+        "lines_covered": 30,
+        "branches": 14,
+        "branches_covered": 14,
+        "never_ran": [],
+        "half_tested": []
+      },
+      "first_status": "passed",
+      "final_status": "passed",
+      "extra_rounds": 0,
+      "test_code": "\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass DoorLockTest {\n    private DoorLock doorLock;\n    private static final String VALID_CODE = \"1234\";\n    private static final String REVERSED_CODE = \"4321\";\n\n    @BeforeEach\n    void setUp() {\n        doorLock = new DoorLock(VALID_CODE);\n    }\n\n    // Constructor tests\n    @Test\n    void constructorWithValidCode() {\n        DoorLock lock = new DoorLock(\"0000\");\n        assertNotNull(lock);\n    }\n\n    @Test\n    void constructorWithNullCodeThrows() {\n        assertThrows(IllegalArgumentException.class, () -> new DoorLock(null));\n    }\n\n    @Test\n    void constructorWithNonNumericCodeThrows() {\n        assertThrows(IllegalArgumentException.class, () -> new DoorLock(\"abcd\"));\n    }\n\n    @Test\n    void constructorWithTooShortCodeThrows() {\n        assertThrows(IllegalArgumentException.class, () -> new DoorLock(\"123\"));\n    }\n\n    @Test\n    void constructorWithTooLongCodeThrows() {\n        assertThrows(IllegalArgumentException.class, () -> new DoorLock(\"12345\"));\n    }\n\n    @Test\n    void constructorWithMixedCharactersThrows() {\n        assertThrows(IllegalArgumentException.class, () -> new DoorLock(\"12a4\"));\n    }\n\n    // Enter tests - correct code\n    @Test\n    void enterCorrectCodeOpensTheDoor() {\n        assertTrue(doorLock.enter(VALID_CODE));\n        assertTrue(doorLock.isOpen());\n    }\n\n    @Test\n    void enterCorrectCodeResetsErrorCount() {\n        doorLock.enter(\"0000\");\n        doorLock.enter(\"0000\");\n        assertTrue(doorLock.enter(VALID_CODE));\n        assertTrue(doorLock.isOpen());\n    }\n\n    // Enter tests - wrong code\n    @Test\n    void enterWrongCodeDoesNotOpenDoor() {\n        assertFalse(doorLock.enter(\"0000\"));\n        assertFalse(doorLock.isOpen());\n    }\n\n    @Test\n    void enterWrongCodeOnceDoesNotBlock() {\n        doorLock.enter(\"0000\");\n        assertFalse(doorLock.isBlocked());\n    }\n\n    @Test\n    void enterWrongCodeTwiceDoesNotBlock() {\n        doorLock.enter(\"0000\");\n        doorLock.enter(\"1111\");\n        assertFalse(doorLock.isBlocked());\n    }\n\n    @Test\n    void enterWrongCodeThreeTimesBlocks() {\n        doorLock.enter(\"0000\");\n        doorLock.enter(\"1111\");\n        doorLock.enter(\"2222\");\n        assertTrue(doorLock.isBlocked());\n    }\n\n    @Test\n    void enterWrongCodeThreeTimesClosesOpenDoor() {\n        doorLock.enter(VALID_CODE);\n        assertTrue(doorLock.isOpen());\n        doorLock.close();\n        doorLock.enter(\"0000\");\n        doorLock.enter(\"1111\");\n        doorLock.enter(\"2222\");\n        assertFalse(doorLock.isOpen());\n    }\n\n    // Blocked door tests\n    @Test\n    void blockedDoorCannotBeOpened() {\n        doorLock.enter(\"0000\");\n        doorLock.enter(\"1111\");\n        doorLock.enter(\"2222\");\n        assertTrue(doorLock.isBlocked());\n        assertFalse(doorLock.enter(VALID_CODE));\n    }\n\n    // Close tests\n    @Test\n    void closeOpenDoor() {\n        doorLock.enter(VALID_CODE);\n        doorLock.close();\n        assertFalse(doorLock.isOpen());\n    }\n\n    @Test\n    void closeClosedDoorThrows() {\n        assertThrows(IllegalStateException.class, () -> doorLock.close());\n    }\n\n    @Test\n    void closeAlreadyClosedDoorThrows() {\n        doorLock.enter(VALID_CODE);\n        doorLock.close();\n        assertThrows(IllegalStateException.class, () -> doorLock.close());\n    }\n\n    // Reset tests\n    @Test\n    void resetWithCorrectMasterKeyUnblocks() {\n        doorLock.enter(\"0000\");\n        doorLock.enter(\"1111\");\n        doorLock.enter(\"2222\");\n        assertTrue(doorLock.isBlocked());\n        assertTrue(doorLock.reset(REVERSED_CODE));\n        assertFalse(doorLock.isBlocked());\n    }\n\n    @Test\n    void resetWithWrongMasterKeyDoesNotUnblock() {\n        doorLock.enter(\"0000\");\n        doorLock.enter(\"1111\");\n        doorLock.enter(\"2222\");\n        assertTrue(doorLock.isBlocked());\n        assertFalse(doorLock.reset(\"1234\"));\n        assertTrue(doorLock.isBlocked());\n    }\n\n    @Test\n    void resetClearsErrorCount() {\n        doorLock.enter(\"0000\");\n        doorLock.enter(\"1111\");\n        doorLock.enter(\"2222\");\n        doorLock.reset(REVERSED_CODE);\n        assertTrue(doorLock.enter(VALID_CODE));\n    }\n\n    @Test\n    void resetWithCorrectMasterKeyReturnsTrue() {\n        assertTrue(doorLock.reset(REVERSED_CODE));\n    }\n\n    @Test\n    void resetWithIncorrectMasterKeyReturnsFalse() {\n        assertFalse(doorLock.reset(\"0000\"));\n    }\n\n    // State tests\n    @Test\n    void initiallyDoorIsClosed() {\n        assertFalse(doorLock.isOpen());\n    }\n\n    @Test\n    void initiallyDoorIsNotBlocked() {\n        assertFalse(doorLock.isBlocked());\n    }\n}\n"
+    },
+    {
+      "case": "text_wrapper",
+      "first": {
+        "lines": 21,
+        "lines_covered": 20,
+        "branches": 20,
+        "branches_covered": 18,
+        "never_ran": [
+          27
+        ],
+        "half_tested": [
+          26,
+          34
+        ]
+      },
+      "final": {
+        "lines": 21,
+        "lines_covered": 20,
+        "branches": 20,
+        "branches_covered": 18,
+        "never_ran": [
+          27
+        ],
+        "half_tested": [
+          26,
+          34
+        ]
+      },
+      "first_status": "test_failure",
+      "final_status": "test_failure",
+      "extra_rounds": 1,
+      "test_code": "import org.junit.jupiter.api.Test;\nimport java.util.List;\n\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TextWrapperTest {\n\n    @Test\n    public void testWrapWithNormalText() {\n        List<String> result = TextWrapper.wrap(\"Hello world\", 5);\n        assertEquals(2, result.size());\n        assertEquals(\"Hello\", result.get(0));\n        assertEquals(\"world\", result.get(1));\n    }\n\n    @Test\n    public void testWrapWithMultipleWords() {\n        List<String> result = TextWrapper.wrap(\"The quick brown fox\", 10);\n        assertEquals(2, result.size());\n        assertEquals(\"The quick\", result.get(0));\n        assertEquals(\"brown fox\", result.get(1));\n    }\n\n    @Test\n    public void testWrapWithWordLongerThanWidth() {\n        List<String> result = TextWrapper.wrap(\"supercalifragilisticexpialidocious\", 5);\n        assertEquals(7, result.size());\n        assertEquals(\"super\", result.get(0));\n        assertEquals(\"calif\", result.get(1));\n        assertEquals(\"ragil\", result.get(2));\n        assertEquals(\"istic\", result.get(3));\n        assertEquals(\"expial\", result.get(4));\n        assertEquals(\"idoci\", result.get(5));\n        assertEquals(\"ous\", result.get(6));\n    }\n\n    @Test\n    public void testWrapWithExtraWhitespace() {\n        List<String> result = TextWrapper.wrap(\"Hello    world   test\", 11);\n        assertEquals(2, result.size());\n        assertEquals(\"Hello world\", result.get(0));\n        assertEquals(\"test\", result.get(1));\n    }\n\n    @Test\n    public void testWrapWithLeadingAndTrailingWhitespace() {\n        List<String> result = TextWrapper.wrap(\"   Hello world   \", 6);\n        assertEquals(2, result.size());\n        assertEquals(\"Hello\", result.get(0));\n        assertEquals(\"world\", result.get(1));\n    }\n\n    @Test\n    public void testWrapWithNullText() {\n        List<String> result = TextWrapper.wrap(null, 10);\n        assertEquals(0, result.size());\n    }\n\n    @Test\n    public void testWrapWithBlankText() {\n        List<String> result = TextWrapper.wrap(\"   \", 10);\n        assertEquals(0, result.size());\n    }\n\n    @Test\n    public void testWrapWithEmptyText() {\n        List<String> result = TextWrapper.wrap(\"\", 10);\n        assertEquals(0, result.size());\n    }\n\n    @Test\n    public void testWrapWithWidthOne() {\n        List<String> result = TextWrapper.wrap(\"abc\", 1);\n        assertEquals(3, result.size());\n        assertEquals(\"a\", result.get(0));\n        assertEquals(\"b\", result.get(1));\n        assertEquals(\"c\", result.get(2));\n    }\n\n    @Test\n    public void testWrapWithLargeWidth() {\n        List<String> result = TextWrapper.wrap(\"Hello world\", 100);\n        assertEquals(1, result.size());\n        assertEquals(\"Hello world\", result.get(0));\n    }\n\n    @Test\n    public void testWrapWithZeroWidth() {\n        assertThrows(IllegalArgumentException.class, () -> TextWrapper.wrap(\"Hello\", 0));\n    }\n\n    @Test\n    public void testWrapWithNegativeWidth() {\n        assertThrows(IllegalArgumentException.class, () -> TextWrapper.wrap(\"Hello\", -5));\n    }\n\n    @Test\n    public void testWrapWithSingleWord() {\n        List<String> result = TextWrapper.wrap(\"Hello\", 10);\n        assertEquals(1, result.size());\n        assertEquals(\"Hello\", result.get(0));\n    }\n\n    @Test\n    public void testWrapWithWordExactlyWidth() {\n        List<String> result = TextWrapper.wrap(\"Hello world\", 5);\n        assertEquals(2, result.size());\n        assertEquals(\"Hello\", result.get(0));\n        assertEquals(\"world\", result.get(1));\n    }\n\n    @Test\n    public void testWrapWithMultipleWordsAndCutting() {\n        List<String> result = TextWrapper.wrap(\"Hi verylongword test\", 7);\n        assertEquals(3, result.size());\n        assertEquals(\"Hi\", result.get(0));\n        assertEquals(\"verylong\", result.get(1));\n        assertEquals(\"word test\", result.get(2));\n    }\n\n    @Test\n    public void testWrapWithOnlyWhitespace() {\n        List<String> result = TextWrapper.wrap(\"\\t\\n  \\r\", 10);\n        assertEquals(0, result.size());\n    }\n\n    @Test\n    public void testWrapComplexScenario() {\n        List<String> result = TextWrapper.wrap(\"The quick brown fox jumps over the lazy dog\", 15);\n        assertEquals(3, result.size());\n        assertEquals(\"The quick brown\", result.get(0));\n        assertEquals(\"fox jumps over\", result.get(1));\n        assertEquals(\"the lazy dog\", result.get(2));\n    }\n}\n"
+    }
+  ]
+}

@@ -26,6 +26,7 @@ export type Tests = {
   attempts: number;
   coverage: Coverage | null;
   first_coverage: Coverage | null; // of the first version, before the agent added tests
+  set_aside: string[]; // extra tests that failed, so they are not part of the code
 };
 
 export type Run = {
